@@ -3,7 +3,7 @@
     "package": "io.github.daylighth.voxilator.mixin",
     "compatibilityLevel": "JAVA_8",
     "mixins": ["ServerWorldMixin", "CommandManagerMixin", "SelectionMixin"],
-    "client": ["ClientSelectionMixin"],
+    "client": ["ClientSelectionMixin", "SelectionNetworkMixin", "SelectionRendererMixin"],
     "injectors": {
         "defaultRequire": 1
     }

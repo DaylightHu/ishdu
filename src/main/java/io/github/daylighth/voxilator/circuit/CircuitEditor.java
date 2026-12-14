@@ -30,6 +30,7 @@ public final class CircuitEditor {
     public static void select(ServerPlayerEntity player, ServerWorld world, int number, BlockPos pos) {
         BlockPos[] points = of(player).corners.computeIfAbsent(world, ignored -> new BlockPos[2]);
         points[number - 1] = pos.toImmutable();
+        player.networkHandler.sendPacket(SelectionPacket.create(world.getRegistryKey().getValue(), points[0], points[1]));
         String message = "pos" + number + ": " + xyz(pos);
         if (points[0] != null && points[1] != null) {
             message += " / size " + xyz(dimensions(points[0], points[1]));
