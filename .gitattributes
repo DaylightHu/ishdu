@@ -1,6 +1,0 @@
-# Machinecraft headers are C.
-*.h linguist-language=C
-
-# External source carried only to make builds reproducible.
-nob.h linguist-vendored
-third_party/** linguist-vendored
