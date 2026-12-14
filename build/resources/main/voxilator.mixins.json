@@ -1,9 +1,0 @@
-{
-    "required": true,
-    "package": "io.github.daylighth.voxilator.mixin",
-    "compatibilityLevel": "JAVA_8",
-    "mixins": ["ServerWorldMixin"],
-    "injectors": {
-        "defaultRequire": 1
-    }
-}
