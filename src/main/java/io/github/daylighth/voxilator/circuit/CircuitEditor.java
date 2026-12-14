@@ -10,6 +10,7 @@ import net.minecraft.structure.Structure;
 import net.minecraft.structure.StructurePlacementData;
 import net.minecraft.text.LiteralText;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
 
 /** Server-thread state for one connected player. A clipboard can cross dimensions. */
@@ -41,17 +42,26 @@ public final class CircuitEditor {
                 Math.abs(a.getZ() - b.getZ()) + 1);
     }
 
-    Circuit selection(ServerWorld world, BlockPos anchor) throws IOException {
+    private BlockPos[] selectionCorners(ServerWorld world) throws IOException {
         BlockPos[] points = corners.get(world);
         if (points == null || points[0] == null || points[1] == null) {
             throw new IOException("Select two blocks with a wooden axe (left and right click) in this dimension");
         }
+        return points;
+    }
+
+    Circuit selection(ServerWorld world, BlockPos anchor) throws IOException {
+        BlockPos[] points = selectionCorners(world);
         return capture(world, points[0], points[1], anchor);
     }
 
-    static Circuit capture(ServerWorld world, BlockPos a, BlockPos b, BlockPos anchor) throws IOException {
-        BlockPos origin = new BlockPos(Math.min(a.getX(), b.getX()), Math.min(a.getY(), b.getY()),
+    private static BlockPos minCorner(BlockPos a, BlockPos b) {
+        return new BlockPos(Math.min(a.getX(), b.getX()), Math.min(a.getY(), b.getY()),
                 Math.min(a.getZ(), b.getZ()));
+    }
+
+    static Circuit capture(ServerWorld world, BlockPos a, BlockPos b, BlockPos anchor) throws IOException {
+        BlockPos origin = minCorner(a, b);
         BlockPos size = dimensions(a, b);
         checkRegion(world, origin, size);
         return Circuit.capture(world, origin, size, anchor == null ? origin : anchor);
@@ -64,9 +74,28 @@ public final class CircuitEditor {
 
     String paste(ServerWorld world, BlockPos target, boolean ignoreAir, boolean replace) throws IOException {
         if (clipboard == null) {
-            throw new IOException("Clipboard empty. Use //copy or //schem load <name>");
+            throw new IOException("Clipboard empty. Use //copy or /voxilator load <name>");
         }
         return place(world, clipboard, target, skipAir || ignoreAir, replace);
+    }
+
+    String stack(ServerWorld world, int count, Direction direction, boolean skipAir, boolean replace)
+            throws IOException {
+        BlockPos[] points = selectionCorners(world);
+        BlockPos origin = minCorner(points[0], points[1]);
+        Circuit snapshot = capture(world, points[0], points[1], origin);
+        if (skipAir && snapshot.isAllAir()) {
+            throw new IOException("Selection contains only air");
+        }
+        Direction.Axis axis = direction.getAxis();
+        Circuit repeated = snapshot.repeat(axis, count);
+        BlockPos size = snapshot.size();
+        int stride = axis.choose(size.getX(), size.getY(), size.getZ());
+        int offset = direction.getDirection() == Direction.AxisDirection.NEGATIVE ? stride * count : stride;
+        // The copies form one contiguous volume. Preflight that entire volume before writing.
+        BlockPos target = origin.offset(direction, offset);
+        String placed = place(world, repeated, target, skipAir, replace);
+        return "Stacked " + count + " copies " + direction.getName() + " / " + placed;
     }
 
     static String xyz(BlockPos pos) {

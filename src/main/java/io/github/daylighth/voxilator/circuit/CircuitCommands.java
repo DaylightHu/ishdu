@@ -2,7 +2,9 @@ package io.github.daylighth.voxilator.circuit;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -20,6 +22,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import org.apache.logging.log4j.LogManager;
 
 import static net.minecraft.command.argument.BlockPosArgumentType.blockPos;
@@ -30,11 +33,8 @@ import static net.minecraft.server.command.CommandManager.literal;
 public final class CircuitCommands {
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(root("voxilator")
-                .then(literal("save").then(saveName(false)
-                        .then(argument("from", blockPos()).then(argument("to", blockPos())
-                                .executes(run(ctx -> ctx.saveRegion(null)))
-                                .then(argument("anchor", blockPos())
-                                        .executes(run(ctx -> ctx.saveRegion(ctx.pos("anchor")))))))))
+                .then(literal("save").then(saveName(false))
+                        .then(literal("-f").then(saveName(true))))
                 .then(literal("load").then(loadName()
                         .then(argument("anchor", blockPos())
                                 .executes(run(ctx -> ctx.loadAt(false)))
@@ -43,16 +43,9 @@ public final class CircuitCommands {
                 .then(clipboard("paste", true)));
 
         // Minecraft consumes the first slash before handing the command to Brigadier.
-        dispatcher.register(root("/schem")
-                .then(literal("save").then(saveName(false)
-                        .then(argument("anchor", blockPos())
-                                .executes(run(ctx -> ctx.saveSelection(ctx.pos("anchor"), false)))))
-                        .then(literal("-f").then(saveName(true)
-                                .then(argument("anchor", blockPos())
-                                        .executes(run(ctx -> ctx.saveSelection(ctx.pos("anchor"), true)))))))
-                .then(literal("load").then(loadName())));
         dispatcher.register(clipboard("/copy", false));
         dispatcher.register(clipboard("/paste", true));
+        dispatcher.register(stack());
         dispatcher.register(position(1));
         dispatcher.register(position(2));
     }
@@ -69,7 +62,13 @@ public final class CircuitCommands {
 
     private static RequiredArgumentBuilder<ServerCommandSource, String> saveName(boolean force) {
         return argument("name", StringArgumentType.word())
-                .executes(run(ctx -> ctx.saveSelection(null, force)));
+                .executes(run(ctx -> ctx.saveSelection(null, force)))
+                .then(literal("at").then(argument("anchor", blockPos())
+                        .executes(run(ctx -> ctx.saveSelection(ctx.pos("anchor"), force)))))
+                .then(argument("from", blockPos()).then(argument("to", blockPos())
+                        .executes(run(ctx -> ctx.saveRegion(null, force)))
+                        .then(argument("anchor", blockPos())
+                                .executes(run(ctx -> ctx.saveRegion(ctx.pos("anchor"), force))))));
     }
 
     private static RequiredArgumentBuilder<ServerCommandSource, String> loadName() {
@@ -95,6 +94,38 @@ public final class CircuitCommands {
             target.then(literal("replace").executes(run(ctx -> ctx.edit(true, skipAir, ctx.pos("anchor"), true))));
         }
         command.then(target);
+    }
+
+    private static LiteralArgumentBuilder<ServerCommandSource> stack() {
+        LiteralArgumentBuilder<ServerCommandSource> command = root("/stack");
+        addStackOptions(command, false);
+        LiteralArgumentBuilder<ServerCommandSource> skip = literal("-a");
+        addStackOptions(skip, true);
+        return command.then(skip);
+    }
+
+    private static void addStackOptions(LiteralArgumentBuilder<ServerCommandSource> command, boolean skipAir) {
+        addStackDirections(command, false, skipAir);
+        RequiredArgumentBuilder<ServerCommandSource, Integer> count =
+                argument("count", IntegerArgumentType.integer(1));
+        addStackDirections(count, true, skipAir);
+        command.then(count);
+    }
+
+    private static void addStackDirections(ArgumentBuilder<ServerCommandSource, ?> command,
+                                           boolean hasCount, boolean skipAir) {
+        addStackExecution(command, hasCount, null, skipAir);
+        for (Direction direction : Direction.values()) {
+            LiteralArgumentBuilder<ServerCommandSource> option = literal(direction.getName());
+            addStackExecution(option, hasCount, direction, skipAir);
+            command.then(option);
+        }
+    }
+
+    private static void addStackExecution(ArgumentBuilder<ServerCommandSource, ?> command,
+                                          boolean hasCount, Direction direction, boolean skipAir) {
+        command.executes(run(ctx -> ctx.stackSelection(hasCount, direction, skipAir, false)));
+        command.then(literal("replace").executes(run(ctx -> ctx.stackSelection(hasCount, direction, skipAir, true))));
     }
 
     private static Path directory(ServerCommandSource source) {
@@ -169,8 +200,8 @@ public final class CircuitCommands {
         CircuitEditor.select(source.getPlayer(), world, number, point);
     }
 
-    private void saveRegion(BlockPos anchor) throws IOException, CommandSyntaxException {
-        save(CircuitEditor.capture(world, pos("from"), pos("to"), anchor), false);
+    private void saveRegion(BlockPos anchor, boolean force) throws IOException, CommandSyntaxException {
+        save(CircuitEditor.capture(world, pos("from"), pos("to"), anchor), force);
     }
 
     private void saveSelection(BlockPos anchor, boolean force) throws IOException, CommandSyntaxException {
@@ -206,5 +237,14 @@ public final class CircuitCommands {
             editor.copy(circuit, skipAir);
             feedback("Copied " + CircuitEditor.xyz(circuit.size()) + " / use //paste");
         }
+    }
+
+    private void stackSelection(boolean hasCount, Direction direction, boolean skipAir, boolean replace)
+            throws IOException, CommandSyntaxException {
+        int count = hasCount ? IntegerArgumentType.getInteger(context, "count") : 1;
+        if (direction == null) {
+            direction = Direction.getEntityFacingOrder(source.getPlayer())[0];
+        }
+        feedback(editor().stack(world, count, direction, skipAir, replace));
     }
 }

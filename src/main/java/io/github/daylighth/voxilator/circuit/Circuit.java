@@ -14,6 +14,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.structure.Structure;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.world.BlockView;
 
 /** One VXC v1 volume. Local coordinates are relative to its minimum corner. */
@@ -57,6 +58,33 @@ public final class Circuit {
     private static BlockPos local(BlockPos size, int index) {
         int row = index / size.getX();
         return new BlockPos(index % size.getX(), row / size.getZ(), row % size.getZ());
+    }
+
+    /** Expand a snapshot along one axis using the same palette and local block entity data. */
+    Circuit repeat(Direction.Axis axis, int count) throws IOException {
+        if (count < 1 || count > MAX_VOLUME / blocks.length) {
+            throw new IOException("Stack exceeds " + MAX_VOLUME + " cells");
+        }
+        BlockPos repeatedSize = new BlockPos(
+                size.getX() * (axis == Direction.Axis.X ? count : 1),
+                size.getY() * (axis == Direction.Axis.Y ? count : 1),
+                size.getZ() * (axis == Direction.Axis.Z ? count : 1));
+        if (repeatedSize.getY() > 256) {
+            throw new IOException("Stack exceeds world height");
+        }
+        int[] repeatedBlocks = new int[volume(repeatedSize)];
+        Map<Integer, CompoundTag> repeatedEntities = new LinkedHashMap<>();
+        for (int i = 0; i < repeatedBlocks.length; i++) {
+            BlockPos pos = local(repeatedSize, i);
+            int row = (pos.getY() % size.getY()) * size.getZ() + pos.getZ() % size.getZ();
+            int source = row * size.getX() + pos.getX() % size.getX();
+            repeatedBlocks[i] = blocks[source];
+            CompoundTag data = entities.get(source);
+            if (data != null) {
+                repeatedEntities.put(i, data);
+            }
+        }
+        return new Circuit(repeatedSize, BlockPos.ORIGIN, palette, repeatedBlocks, repeatedEntities);
     }
 
     public static Circuit capture(BlockView world, BlockPos origin, BlockPos size,
@@ -194,6 +222,14 @@ public final class Circuit {
             air[i] = NbtHelper.toBlockState(palette.getCompound(i)).isAir();
         }
         return air;
+    }
+
+    boolean isAllAir() {
+        boolean[] air = airStates();
+        for (int block : blocks) {
+            if (!air[block]) return false;
+        }
+        return true;
     }
 
     BlockPos firstOccupied(BlockView world, BlockPos origin, boolean skipAir) {
