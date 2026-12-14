@@ -1,5 +1,7 @@
 package io.github.daylighth.voxilator.circuit;
 
+import io.github.daylighth.voxilator.runtime.DriverRuntime;
+
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -16,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.command.CommandSource;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
@@ -33,6 +36,16 @@ import static net.minecraft.server.command.CommandManager.literal;
 public final class CircuitCommands {
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(root("voxilator")
+                .then(literal("driver")
+                        .then(literal("start").executes(run(ctx -> {
+                            Path dir = FabricLoader.getInstance().getGameDir();
+                            DriverRuntime.of(ctx.world.getServer()).start(dir);
+                            ctx.feedback("Local driver ready / " + dir.resolve("voxilator.session"));
+                        })))
+                        .then(literal("stop").executes(run(ctx -> {
+                            DriverRuntime.of(ctx.world.getServer()).stop();
+                            ctx.feedback("Driver stopped / world ticks resumed");
+                        }))))
                 .then(literal("save").then(saveName(false))
                         .then(literal("-f").then(saveName(true))))
                 .then(literal("load").then(loadName()

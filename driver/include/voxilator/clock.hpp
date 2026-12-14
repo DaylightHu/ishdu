@@ -1,0 +1,85 @@
+#pragma once
+
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+namespace voxilator {
+class Clock {
+    struct Socket {
+        int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        ~Socket() { if (fd >= 0) ::close(fd); }
+    } socket_;
+
+    void send_line(std::string line) {
+        line += '\n';
+        for (std::size_t offset = 0; offset < line.size();) {
+            auto n = ::send(socket_.fd, line.data() + offset, line.size() - offset, MSG_NOSIGNAL);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) throw std::runtime_error("Cannot send to local driver");
+            offset += static_cast<std::size_t>(n);
+        }
+    }
+
+    std::int64_t request(const std::string& command) {
+        send_line(command);
+        std::string line;
+        for (;;) {
+            char c;
+            auto n = ::recv(socket_.fd, &c, 1, 0);
+            if (n < 0 && errno == EINTR) continue;
+            if (n != 1) throw std::runtime_error("Driver disconnected or timed out. Is the game paused?");
+            if (c == '\n') break;
+            if (line.size() >= 80) throw std::runtime_error("Long response");
+            line += c;
+        }
+        std::istringstream reply(line);
+        std::string status, mode, extra;
+        std::int64_t tick;
+        if (!(reply >> status >> tick >> mode) || status != "OK" || reply >> extra ||
+            (mode != "running" && mode != "frozen")) {
+            throw std::runtime_error("Driver response: " + line);
+        }
+        return tick;
+    }
+
+public:
+    explicit Clock(const std::string& path) {
+        unsigned port;
+        std::string token;
+        std::ifstream session(path);
+        if (!(session >> port >> token) || port == 0 || port > 65535 || token.size() != 36)
+            throw std::runtime_error("Check the session path and run /voxilator driver start");
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(static_cast<std::uint16_t>(port));
+        timeval timeout{20, 0};
+        for (int option : {SO_RCVTIMEO, SO_SNDTIMEO}) {
+            if (::setsockopt(socket_.fd, SOL_SOCKET, option, &timeout, sizeof timeout) < 0)
+                throw std::runtime_error("Cannot configure driver socket");
+        }
+        if (::connect(socket_.fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0)
+            throw std::runtime_error("Cannot connect to Voxilator on this computer");
+        send_line("VX1 " + token);
+    }
+
+    Clock(const Clock&) = delete;
+    Clock& operator=(const Clock&) = delete;
+
+    std::int64_t time()   { return request("TIME"); }
+    std::int64_t freeze() { return request("FREEZE"); }
+    std::int64_t resume() { return request("RESUME"); }
+    std::int64_t step(unsigned ticks = 1) {
+        if (!ticks || ticks > 100) throw std::out_of_range("Expected 1..100 ticks");
+        return request("STEP " + std::to_string(ticks));
+    }
+};
+} // namespace voxilator

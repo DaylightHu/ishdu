@@ -1,5 +1,6 @@
 package io.github.daylighth.voxilator.mixin;
 
+import io.github.daylighth.voxilator.runtime.DriverRuntime;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -35,6 +36,13 @@ abstract class ServerWorldMixin {
 
     @Unique
     private final Map<String, BlockState> voxilator$previousStates = new HashMap<>();
+
+    // Only gate the world simulation. Keep the server loop and command handling alive.
+    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
+    private void voxilator$gateTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
+        ServerWorld world = (ServerWorld) (Object) this;
+        if (!DriverRuntime.of(world.getServer()).allowTick()) ci.cancel();
+    }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void voxilator$afterWorldTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
