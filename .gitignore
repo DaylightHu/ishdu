@@ -1,17 +1,1 @@
 .DS_Store
-*.o
-*.obj
-
-*.exe
-*.out
-*.app
-
-engine
-/build/
-/third_party/raylib/
-/nob
-/nob.old
-/nob.exe
-/nob.exe.old
-
-/.cache/clangd/

@@ -1,0 +1,14 @@
+{
+  "mappings": {
+    "io/github/daylighth/voxilator/mixin/ServerWorldMixin": {
+      "tick": "Lnet/minecraft/class_3218;method_18765(Ljava/util/function/BooleanSupplier;)V"
+    }
+  },
+  "data": {
+    "named:intermediary": {
+      "io/github/daylighth/voxilator/mixin/ServerWorldMixin": {
+        "tick": "Lnet/minecraft/class_3218;method_18765(Ljava/util/function/BooleanSupplier;)V"
+      }
+    }
+  }
+}
