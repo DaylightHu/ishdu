@@ -1,5 +1,6 @@
 package io.github.daylighth.voxilator.runtime;
 
+import io.github.daylighth.voxilator.circuit.CircuitInstances;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -11,6 +12,13 @@ public final class DriverRuntime {
 
     public static DriverRuntime of(Object server) {
         return ((Host) server).voxilator$runtime();
+    }
+
+    private final CircuitInstances instances = new CircuitInstances();
+
+    public CircuitInstances editInstances() throws IOException {
+        if (driver != null) throw new IOException("Run /voxilator driver stop before changing bindings");
+        return instances;
     }
 
     private LocalDriver driver;
@@ -32,7 +40,7 @@ public final class DriverRuntime {
 
     public void begin(long time) {
         cycle = driver == null ? null : driver.current();
-        allowTick = cycle == null || cycle.begin(time);
+        allowTick = cycle == null || cycle.begin(time, instances);
     }
 
     public boolean allowTick() {

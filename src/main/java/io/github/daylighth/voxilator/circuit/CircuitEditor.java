@@ -80,6 +80,26 @@ public final class CircuitEditor {
         return place(world, clipboard, target, skipAir || ignoreAir, replace);
     }
 
+    // A named paste uses the clipboard anchor. A selection binds in place without copying blocks.
+    String bind(ServerWorld world, CircuitInstances instances, String name, BlockPos target) throws IOException {
+        instances.checkName(name);
+        BlockPos origin;
+        BlockPos size;
+        if (target == null) {
+            BlockPos[] points = selectionCorners(world);
+            origin = minCorner(points[0], points[1]);
+            size = dimensions(points[0], points[1]);
+            checkRegion(world, origin, size);
+        } else {
+            if (clipboard == null) throw new IOException("Clipboard empty. Use //copy or /voxilator load <name>");
+            origin = target.subtract(clipboard.anchor());
+            size = clipboard.size();
+            paste(world, target, false, false);
+        }
+        instances.add(name, world, origin, size);
+        return "Bound " + name + " / origin " + xyz(origin) + " / size " + xyz(size);
+    }
+
     String stack(ServerWorld world, int count, Direction direction, boolean skipAir, boolean replace)
             throws IOException {
         BlockPos[] points = selectionCorners(world);

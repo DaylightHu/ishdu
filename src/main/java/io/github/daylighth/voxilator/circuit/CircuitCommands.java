@@ -46,6 +46,10 @@ public final class CircuitCommands {
                             DriverRuntime.of(ctx.world.getServer()).stop();
                             ctx.feedback("Driver stopped / world ticks resumed");
                         }))))
+                .then(literal("bind").then(argument("instance", StringArgumentType.word())
+                        .executes(run(ctx -> ctx.bind(false)))))
+                .then(literal("unbind").then(argument("instance", StringArgumentType.word())
+                        .executes(run(CircuitCommands::unbind))))
                 .then(literal("save").then(saveName(false))
                         .then(literal("-f").then(saveName(true))))
                 .then(literal("load").then(loadName()
@@ -91,6 +95,10 @@ public final class CircuitCommands {
 
     private static LiteralArgumentBuilder<ServerCommandSource> clipboard(String name, boolean paste) {
         LiteralArgumentBuilder<ServerCommandSource> command = root(name);
+        if (paste) {
+            command.then(literal("as").then(argument("instance", StringArgumentType.word())
+                    .executes(run(ctx -> ctx.bind(true)))));
+        }
         addTarget(command, paste, false);
         LiteralArgumentBuilder<ServerCommandSource> skip = literal("-a");
         addTarget(skip, paste, true);
@@ -250,6 +258,18 @@ public final class CircuitCommands {
             editor.copy(circuit, skipAir);
             feedback("Copied " + CircuitEditor.xyz(circuit.size()) + " / use //paste");
         }
+    }
+
+    private void bind(boolean paste) throws IOException, CommandSyntaxException {
+        CircuitInstances instances = DriverRuntime.of(world.getServer()).editInstances();
+        String name = StringArgumentType.getString(context, "instance");
+        feedback(editor().bind(world, instances, name, paste ? here() : null));
+    }
+
+    private void unbind() throws IOException {
+        String name = StringArgumentType.getString(context, "instance");
+        DriverRuntime.of(world.getServer()).editInstances().remove(name);
+        feedback("Unbound " + name + " / blocks unchanged");
     }
 
     private void stackSelection(boolean hasCount, Direction direction, boolean skipAir, boolean replace)

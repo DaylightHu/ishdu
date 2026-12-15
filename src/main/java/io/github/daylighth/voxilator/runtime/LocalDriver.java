@@ -57,11 +57,11 @@ final class LocalDriver implements Closeable {
                 if (listener.isClosed()) return;
                 socket.setTcpNoDelay(true);
                 InputStream in = new BufferedInputStream(socket.getInputStream());
-                if (!("VX1 " + token).equals(line(socket, in, 3000))) continue;
+                if (!("VX1 " + token).equals(line(socket, in, 3000, 64))) continue;
                 WorldClock clock = new WorldClock();
                 owner = clock;
                 while (!listener.isClosed()) {
-                    String command = line(socket, in, 15000);
+                    String command = line(socket, in, 15000, 4096);
                     String reply = clock.submit(command).get(15, TimeUnit.SECONDS);
                     socket.getOutputStream().write((reply + "\n").getBytes(StandardCharsets.US_ASCII));
                 }
@@ -77,10 +77,10 @@ final class LocalDriver implements Closeable {
         }
     }
 
-    private static String line(Socket socket, InputStream in, int timeoutMs) throws IOException {
+    private static String line(Socket socket, InputStream in, int timeoutMs, int limit) throws IOException {
         StringBuilder line = new StringBuilder();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-        while (line.length() < 64) {
+        while (line.length() < limit) {
             long ms = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (ms <= 0) break;
             socket.setSoTimeout((int) ms);

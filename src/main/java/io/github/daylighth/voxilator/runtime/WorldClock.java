@@ -1,5 +1,7 @@
 package io.github.daylighth.voxilator.runtime;
 
+import io.github.daylighth.voxilator.circuit.CircuitInstances;
+import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -28,7 +30,7 @@ final class WorldClock {
     }
 
     // One decision for ALL dimensions, before the first world tick.
-    boolean begin(long time) {
+    boolean begin(long time, CircuitInstances instances) {
         Request request = inbox.getAndSet(null);
         if (request == null) return !frozen || stepping != null;
 
@@ -46,6 +48,19 @@ final class WorldClock {
             left = Integer.parseInt(cmd.substring(5));
             target = time + left;
             return true;
+        } else if (cmd.startsWith("LEVER ") || cmd.startsWith("POWER ") || cmd.startsWith("BUS ")) {
+            if (!frozen) {
+                request.reply.complete("ERR freeze-first");
+                return true;
+            }
+            try {
+                String value = cmd.startsWith("BUS ") ? instances.bus(cmd.substring(4))
+                        : Integer.toString(instances.access(cmd));
+                request.reply.complete("OK " + time + " frozen " + value);
+            } catch (IOException invalid) {
+                request.reply.complete("ERR " + invalid.getMessage());
+            }
+            return false;
         } else if (!"TIME".equals(cmd)) {
             request.reply.complete("ERR invalid-command");
             return !frozen;

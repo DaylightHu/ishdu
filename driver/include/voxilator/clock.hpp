@@ -12,7 +12,10 @@
 #include <string>
 
 namespace voxilator {
+class Instance;
+
 class Clock {
+    friend class Instance;
     struct Socket {
         int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
         ~Socket() { if (fd >= 0) ::close(fd); }
@@ -28,7 +31,7 @@ class Clock {
         }
     }
 
-    std::int64_t request(const std::string& command) {
+    std::int64_t request(const std::string& command, std::string* value = nullptr) {
         send_line(command);
         std::string line;
         for (;;) {
@@ -37,13 +40,15 @@ class Clock {
             if (n < 0 && errno == EINTR) continue;
             if (n != 1) throw std::runtime_error("Driver disconnected or timed out. Is the game paused?");
             if (c == '\n') break;
-            if (line.size() >= 80) throw std::runtime_error("Long response");
+            if (line.size() >= 96) throw std::runtime_error("Long response");
             line += c;
         }
         std::istringstream reply(line);
         std::string status, mode, extra;
         std::int64_t tick;
-        if (!(reply >> status >> tick >> mode) || status != "OK" || reply >> extra ||
+        if (!(reply >> status >> tick >> mode) || status != "OK" ||
+            (value && (mode != "frozen" || !(reply >> *value))) ||
+            reply >> extra ||
             (mode != "running" && mode != "frozen")) {
             throw std::runtime_error("Driver response: " + line);
         }
@@ -73,6 +78,8 @@ public:
 
     Clock(const Clock&) = delete;
     Clock& operator=(const Clock&) = delete;
+
+    Instance instance(const std::string& name) &; // defined in circuit.hpp
 
     std::int64_t time()   { return request("TIME"); }
     std::int64_t freeze() { return request("FREEZE"); }
