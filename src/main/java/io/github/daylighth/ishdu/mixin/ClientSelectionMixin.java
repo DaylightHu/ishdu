@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.mixin;
+package io.github.daylighth.ishdu.mixin;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
@@ -25,25 +25,25 @@ abstract class ClientSelectionMixin {
     @Shadow @Final private ClientPlayNetworkHandler networkHandler;
 
     @Unique
-    private boolean voxilator$selecting() {
+    private boolean ishdu$selecting() {
         return client.player != null && client.player.isCreative()
                 && client.player.getMainHandStack().getItem() == Items.WOODEN_AXE
-                && networkHandler.getCommandDispatcher().getRoot().getChild("voxilator") != null;
+                && networkHandler.getCommandDispatcher().getRoot().getChild("ishdu") != null;
     }
 
     // The creative attack packet has already been sent. Skip local block removal.
     @Inject(method = "breakBlock", at = @At("HEAD"), cancellable = true)
-    private void voxilator$keepBlock(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (voxilator$selecting()) cir.setReturnValue(false);
+    private void ishdu$keepBlock(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (ishdu$selecting()) cir.setReturnValue(false);
     }
 
     // Forward the normal click after the hotbar sync, before predicting a block or axe action.
     @Inject(method = "interactBlock", cancellable = true, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;syncSelectedSlot()V",
             shift = At.Shift.AFTER))
-    private void voxilator$keepState(ClientPlayerEntity player, ClientWorld world, Hand hand,
+    private void ishdu$keepState(ClientPlayerEntity player, ClientWorld world, Hand hand,
                                      BlockHitResult hit, CallbackInfoReturnable<ActionResult> cir) {
-        if (hand == Hand.MAIN_HAND && voxilator$selecting()) {
+        if (hand == Hand.MAIN_HAND && ishdu$selecting()) {
             networkHandler.sendPacket(new PlayerInteractBlockC2SPacket(hand, hit));
             cir.setReturnValue(ActionResult.SUCCESS);
         }

@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.circuit;
+package io.github.daylighth.ishdu.circuit;
 
 import java.io.IOException;
 import java.util.HashMap;

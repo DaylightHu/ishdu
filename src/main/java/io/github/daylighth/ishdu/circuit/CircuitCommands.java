@@ -1,6 +1,6 @@
-package io.github.daylighth.voxilator.circuit;
+package io.github.daylighth.ishdu.circuit;
 
-import io.github.daylighth.voxilator.runtime.DriverRuntime;
+import io.github.daylighth.ishdu.runtime.DriverRuntime;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
@@ -35,12 +35,12 @@ import static net.minecraft.server.command.CommandManager.literal;
 
 public final class CircuitCommands {
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        dispatcher.register(root("voxilator")
+        dispatcher.register(root("ishdu")
                 .then(literal("driver")
                         .then(literal("start").executes(run(ctx -> {
                             Path dir = FabricLoader.getInstance().getGameDir();
                             DriverRuntime.of(ctx.world.getServer()).start(dir);
-                            ctx.feedback("Local driver ready / " + dir.resolve("voxilator.session"));
+                            ctx.feedback("Local driver ready / " + dir.resolve("ishdu.session"));
                         })))
                         .then(literal("stop").executes(run(ctx -> {
                             DriverRuntime.of(ctx.world.getServer()).stop();
@@ -150,7 +150,7 @@ public final class CircuitCommands {
     }
 
     private static Path directory(ServerCommandSource source) {
-        return source.getMinecraftServer().getSavePath(WorldSavePath.ROOT).resolve("voxilator/circuits");
+        return source.getMinecraftServer().getSavePath(WorldSavePath.ROOT).resolve("ishdu/circuits");
     }
 
     private static CompletableFuture<Suggestions> suggestFiles(CommandContext<ServerCommandSource> context,
@@ -178,10 +178,10 @@ public final class CircuitCommands {
                 action.execute(new CircuitCommands(context));
                 return 1;
             } catch (IOException e) {
-                source.sendError(new LiteralText("Voxilator: " + e.getMessage()));
+                source.sendError(new LiteralText("Ishdu: " + e.getMessage()));
             } catch (RuntimeException e) {
-                LogManager.getLogger("voxilator").error("Circuit command failed", e);
-                source.sendError(new LiteralText("Voxilator: command failed, see server log"));
+                LogManager.getLogger("ishdu").error("Circuit command failed", e);
+                source.sendError(new LiteralText("Ishdu: command failed, see server log"));
             }
             return 0;
         };

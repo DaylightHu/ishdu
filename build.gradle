@@ -21,6 +21,6 @@ tasks.named('processResources') {
         expand(version: modVersion)
     }
     from('icon.png') {
-        into('assets/voxilator')
+        into('assets/ishdu')
     }
 }

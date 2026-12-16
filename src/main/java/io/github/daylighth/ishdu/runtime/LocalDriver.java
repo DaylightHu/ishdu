@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.runtime;
+package io.github.daylighth.ishdu.runtime;
 
 import java.io.BufferedInputStream;
 import java.io.Closeable;
@@ -19,7 +19,7 @@ import java.util.logging.Logger;
 
 /** Opt-in local controller. The I/O thread never accesses Minecraft objects. */
 final class LocalDriver implements Closeable {
-    private static final Logger LOG = Logger.getLogger("voxilator");
+    private static final Logger LOG = Logger.getLogger("ishdu");
     private final ServerSocket listener;
     private final String token = UUID.randomUUID().toString();
     private final Path file;
@@ -27,7 +27,7 @@ final class LocalDriver implements Closeable {
     private volatile WorldClock owner;
 
     LocalDriver(Path directory) throws IOException {
-        file = directory.resolve("voxilator.session");
+        file = directory.resolve("ishdu.session");
         listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
         boolean created = false;
         try {
@@ -36,7 +36,7 @@ final class LocalDriver implements Closeable {
             created = true;
             String descriptor = listener.getLocalPort() + " " + token + "\n";
             Files.write(file, descriptor.getBytes(StandardCharsets.US_ASCII));
-            Thread worker = new Thread(this::serve, "Voxilator local driver");
+            Thread worker = new Thread(this::serve, "Ishdu local driver");
             worker.setDaemon(true);
             worker.start();
         } catch (IOException | RuntimeException error) {

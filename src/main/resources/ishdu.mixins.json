@@ -1,6 +1,6 @@
 {
     "required": true,
-    "package": "io.github.daylighth.voxilator.mixin",
+    "package": "io.github.daylighth.ishdu.mixin",
     "compatibilityLevel": "JAVA_8",
     "mixins": ["ServerClockMixin", "ServerWorldMixin", "CommandManagerMixin", "SelectionMixin"],
     "client": ["ClientSelectionMixin", "SelectionNetworkMixin", "SelectionRendererMixin"],

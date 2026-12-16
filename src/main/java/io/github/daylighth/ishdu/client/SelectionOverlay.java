@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.client;
+package io.github.daylighth.ishdu.client;
 
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.WorldRenderer;
@@ -9,7 +9,7 @@ import net.minecraft.util.math.Box;
 
 public final class SelectionOverlay {
     public interface Source {
-        SelectionOverlay voxilator$getSelection(Identifier dimension);
+        SelectionOverlay ishdu$getSelection(Identifier dimension);
     }
 
     private final Box first;

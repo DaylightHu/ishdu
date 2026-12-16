@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace voxilator {
+namespace ishdu {
 class Instance;
 
 class Clock {
@@ -61,7 +61,7 @@ public:
         std::string token;
         std::ifstream session(path);
         if (!(session >> port >> token) || port == 0 || port > 65535 || token.size() != 36)
-            throw std::runtime_error("Check the session path and run /voxilator driver start");
+            throw std::runtime_error("Check the session path and run /ishdu driver start");
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -72,7 +72,7 @@ public:
                 throw std::runtime_error("Cannot configure driver socket");
         }
         if (::connect(socket_.fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0)
-            throw std::runtime_error("Cannot connect to Voxilator on this computer");
+            throw std::runtime_error("Cannot connect to Ishdu on this computer");
         send_line("VX1 " + token);
     }
 
@@ -89,4 +89,4 @@ public:
         return request("STEP " + std::to_string(ticks));
     }
 };
-} // namespace voxilator
+} // namespace ishdu

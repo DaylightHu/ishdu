@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.circuit;
+package io.github.daylighth.ishdu.circuit;
 
 import java.io.IOException;
 import java.util.Map;
@@ -75,7 +75,7 @@ public final class CircuitEditor {
 
     String paste(ServerWorld world, BlockPos target, boolean ignoreAir, boolean replace) throws IOException {
         if (clipboard == null) {
-            throw new IOException("Clipboard empty. Use //copy or /voxilator load <name>");
+            throw new IOException("Clipboard empty. Use //copy or /ishdu load <name>");
         }
         return place(world, clipboard, target, skipAir || ignoreAir, replace);
     }
@@ -91,7 +91,7 @@ public final class CircuitEditor {
             size = dimensions(points[0], points[1]);
             checkRegion(world, origin, size);
         } else {
-            if (clipboard == null) throw new IOException("Clipboard empty. Use //copy or /voxilator load <name>");
+            if (clipboard == null) throw new IOException("Clipboard empty. Use //copy or /ishdu load <name>");
             origin = target.subtract(clipboard.anchor());
             size = clipboard.size();
             paste(world, target, false, false);

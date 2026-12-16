@@ -1,12 +1,12 @@
 {
-    "mixins": ["voxilator.mixins.json"],
+    "mixins": ["ishdu.mixins.json"],
     "schemaVersion": 1,
-    "id": "voxilator",
+    "id": "ishdu",
     "version": "${version}",
-    "name": "Voxilator",
-    "icon": "assets/voxilator/icon.png",
+    "name": "Ishdu",
+    "icon": "assets/ishdu/icon.png",
     "entrypoints": {
-        "main": ["io.github.daylighth.voxilator.VoxilatorMod"]
+        "main": ["io.github.daylighth.ishdu.IshduMod"]
     },
     "depends": {
         "fabricloader": ">=0.16.14",

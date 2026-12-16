@@ -1,6 +1,6 @@
-package io.github.daylighth.voxilator.mixin;
+package io.github.daylighth.ishdu.mixin;
 
-import io.github.daylighth.voxilator.runtime.DriverRuntime;
+import io.github.daylighth.ishdu.runtime.DriverRuntime;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -29,56 +29,56 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerWorld.class)
 abstract class ServerWorldMixin {
     @Unique
-    private static final Logger VOXILATOR_LOGGER = LogManager.getLogger("Voxilator");
+    private static final Logger ISHDU_LOGGER = LogManager.getLogger("Ishdu");
 
     @Unique
-    private Map<String, BlockPos> voxilator$points;
+    private Map<String, BlockPos> ishdu$points;
 
     @Unique
-    private final Map<String, BlockState> voxilator$previousStates = new HashMap<>();
+    private final Map<String, BlockState> ishdu$previousStates = new HashMap<>();
 
     // Only gate the world simulation. Keep the server loop and command handling alive.
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
-    private void voxilator$gateTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
+    private void ishdu$gateTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
         ServerWorld world = (ServerWorld) (Object) this;
         if (!DriverRuntime.of(world.getServer()).allowTick()) ci.cancel();
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
-    private void voxilator$afterWorldTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
+    private void ishdu$afterWorldTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
         ServerWorld world = (ServerWorld) (Object) this;
         if (!World.OVERWORLD.equals(world.getRegistryKey())) {
             return;
         }
 
-        if (voxilator$points == null) {
-            voxilator$points = voxilator$loadPoints(world.getServer().getSavePath(WorldSavePath.ROOT));
+        if (ishdu$points == null) {
+            ishdu$points = ishdu$loadPoints(world.getServer().getSavePath(WorldSavePath.ROOT));
         }
 
         long tick = world.getTime();
-        for (Map.Entry<String, BlockPos> point : voxilator$points.entrySet()) {
+        for (Map.Entry<String, BlockPos> point : ishdu$points.entrySet()) {
             String name = point.getKey();
             BlockPos pos = point.getValue();
-            BlockState current = voxilator$readLoadedBlock(world, pos);
+            BlockState current = ishdu$readLoadedBlock(world, pos);
             if (current == null) {
-                voxilator$previousStates.remove(name);
+                ishdu$previousStates.remove(name);
                 continue;
             }
 
-            BlockState previous = voxilator$previousStates.put(name, current);
+            BlockState previous = ishdu$previousStates.put(name, current);
             if (previous == null) {
-                VOXILATOR_LOGGER.info("Voxilator probe baseline tick={} point={} pos={} state={}",
+                ISHDU_LOGGER.info("Ishdu probe baseline tick={} point={} pos={} state={}",
                         tick, name, pos, current);
             } else if (!current.equals(previous)) {
-                VOXILATOR_LOGGER.info("Voxilator probe tick={} point={} pos={} from={} to={}",
+                ISHDU_LOGGER.info("Ishdu probe tick={} point={} pos={} from={} to={}",
                         tick, name, pos, previous, current);
             }
         }
     }
 
     @Unique
-    private static Map<String, BlockPos> voxilator$loadPoints(Path saveDirectory) {
-        Path config = saveDirectory.resolve("voxilator-probe.properties");
+    private static Map<String, BlockPos> ishdu$loadPoints(Path saveDirectory) {
+        Path config = saveDirectory.resolve("ishdu-probe.properties");
         Properties properties = new Properties();
         Map<String, BlockPos> points = new TreeMap<>();
         try (Reader reader = Files.newBufferedReader(config)) {
@@ -87,23 +87,23 @@ abstract class ServerWorldMixin {
                 if (name.isEmpty()) {
                     throw new IllegalArgumentException("Each observation point needs a name");
                 }
-                points.put(name, voxilator$parsePosition(name, properties.getProperty(name)));
+                points.put(name, ishdu$parsePosition(name, properties.getProperty(name)));
             }
         } catch (NoSuchFileException ignored) {
             return Collections.emptyMap();
         } catch (IOException | IllegalArgumentException e) {
-            VOXILATOR_LOGGER.warn("Voxilator could not read probe config {}: {}", config, e.getMessage());
+            ISHDU_LOGGER.warn("Ishdu could not read probe config {}: {}", config, e.getMessage());
             return Collections.emptyMap();
         }
 
         if (!points.isEmpty()) {
-            VOXILATOR_LOGGER.info("Voxilator probe points: {}", points);
+            ISHDU_LOGGER.info("Ishdu probe points: {}", points);
         }
         return points;
     }
 
     @Unique
-    private static BlockPos voxilator$parsePosition(String name, String value) {
+    private static BlockPos ishdu$parsePosition(String name, String value) {
         String error = "Expected " + name + "=x y z with integer coordinates";
         String[] parts = value.trim().split("\\s+");
         if (parts.length != 3) {
@@ -118,7 +118,7 @@ abstract class ServerWorldMixin {
     }
 
     @Unique
-    private static BlockState voxilator$readLoadedBlock(ServerWorld world, BlockPos pos) {
+    private static BlockState ishdu$readLoadedBlock(ServerWorld world, BlockPos pos) {
         WorldChunk chunk = world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
         return chunk == null ? null : chunk.getBlockState(pos);
     }

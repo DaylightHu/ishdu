@@ -1,12 +1,12 @@
 #pragma once
 
-#include <voxilator/clock.hpp>
+#include <ishdu/clock.hpp>
 #include <array>
 #include <cstddef>
 #include <limits>
 #include <utility>
 
-namespace voxilator {
+namespace ishdu {
 // Coordinates start at the minimum corner of the region, just like VXC blocks.
 struct Pos { int x, y, z; };
 enum class Side { north, south, east, west, up, down };
@@ -139,4 +139,4 @@ public:
     }
     BusSample read() const { return Instance::transfer(pins_); }
 };
-} // namespace voxilator
+} // namespace ishdu

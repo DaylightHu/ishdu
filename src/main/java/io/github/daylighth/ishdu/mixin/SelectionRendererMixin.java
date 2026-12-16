@@ -1,6 +1,6 @@
-package io.github.daylighth.voxilator.mixin;
+package io.github.daylighth.ishdu.mixin;
 
-import io.github.daylighth.voxilator.client.SelectionOverlay;
+import io.github.daylighth.ishdu.client.SelectionOverlay;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SelectionRendererMixin {
     // This pass runs every frame and shares vanilla's depth-tested line buffer.
     @Inject(method = "render", at = @At("TAIL"))
-    private void voxilator$drawSelection(MatrixStack matrices, VertexConsumerProvider.Immediate consumers,
+    private void ishdu$drawSelection(MatrixStack matrices, VertexConsumerProvider.Immediate consumers,
                                          double x, double y, double z, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null || client.player == null || client.options.hudHidden
@@ -24,7 +24,7 @@ abstract class SelectionRendererMixin {
 
         SelectionOverlay.Source source = (SelectionOverlay.Source) client.getNetworkHandler();
         if (source == null) return;
-        SelectionOverlay selection = source.voxilator$getSelection(client.world.getRegistryKey().getValue());
+        SelectionOverlay selection = source.ishdu$getSelection(client.world.getRegistryKey().getValue());
         if (selection != null) {
             selection.draw(matrices, consumers.getBuffer(RenderLayer.getLines()), x, y, z);
         }

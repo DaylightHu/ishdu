@@ -1,6 +1,6 @@
-package io.github.daylighth.voxilator.mixin;
+package io.github.daylighth.ishdu.mixin;
 
-import io.github.daylighth.voxilator.circuit.CircuitEditor;
+import io.github.daylighth.ishdu.circuit.CircuitEditor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -22,7 +22,7 @@ abstract class SelectionMixin {
 
     // Vanilla has checked reach and permissions and will acknowledge the cancelled break.
     @Inject(method = "tryBreakBlock", at = @At("HEAD"), cancellable = true)
-    private void voxilator$firstCorner(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+    private void ishdu$firstCorner(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         if (player.isCreativeLevelTwoOp() && player.getMainHandStack().getItem() == Items.WOODEN_AXE) {
             CircuitEditor.select(player, player.getServerWorld(), 1, pos);
             cir.setReturnValue(false);
@@ -30,7 +30,7 @@ abstract class SelectionMixin {
     }
 
     @Inject(method = "interactBlock", at = @At("HEAD"), cancellable = true)
-    private void voxilator$secondCorner(ServerPlayerEntity user, World world, ItemStack stack,
+    private void ishdu$secondCorner(ServerPlayerEntity user, World world, ItemStack stack,
                                         Hand hand, BlockHitResult hit, CallbackInfoReturnable<ActionResult> cir) {
         if (hand == Hand.MAIN_HAND && user.isCreativeLevelTwoOp() && stack.getItem() == Items.WOODEN_AXE) {
             CircuitEditor.select(user, user.getServerWorld(), 2, hit.getBlockPos());

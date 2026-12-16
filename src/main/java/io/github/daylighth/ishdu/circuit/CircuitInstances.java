@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.circuit;
+package io.github.daylighth.ishdu.circuit;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -51,7 +51,7 @@ public final class CircuitInstances {
 
     void checkName(String name) throws IOException {
         if (!name.matches("[A-Za-z0-9_-]{1,24}")) throw new IOException("Use 1-24 letters, digits, _ or -");
-        if (regions.containsKey(name)) throw new IOException("Already bound. Use /voxilator unbind " + name);
+        if (regions.containsKey(name)) throw new IOException("Already bound. Use /ishdu unbind " + name);
     }
 
     void add(String name, ServerWorld world, BlockPos origin, BlockPos size) {

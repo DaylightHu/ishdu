@@ -1,7 +1,7 @@
-#include <voxilator.hpp>
+#include <ishdu.hpp>
 #include <iostream>
 
-using namespace voxilator;
+using namespace ishdu;
 
 // 你可以在这里定义自己的模块类型。
 
@@ -13,7 +13,7 @@ void run(World& world) {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::cerr << "Usage: starter /path/to/voxilator.session\n";
+        std::cerr << "Usage: starter /path/to/ishdu.session\n";
         return 2;
     }
 

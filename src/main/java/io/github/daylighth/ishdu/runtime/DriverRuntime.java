@@ -1,23 +1,23 @@
-package io.github.daylighth.voxilator.runtime;
+package io.github.daylighth.ishdu.runtime;
 
-import io.github.daylighth.voxilator.circuit.CircuitInstances;
+import io.github.daylighth.ishdu.circuit.CircuitInstances;
 import java.io.IOException;
 import java.nio.file.Path;
 
 /** One runtime per server. Call from the server thread only. */
 public final class DriverRuntime {
     public interface Host {
-        DriverRuntime voxilator$runtime();
+        DriverRuntime ishdu$runtime();
     }
 
     public static DriverRuntime of(Object server) {
-        return ((Host) server).voxilator$runtime();
+        return ((Host) server).ishdu$runtime();
     }
 
     private final CircuitInstances instances = new CircuitInstances();
 
     public CircuitInstances editInstances() throws IOException {
-        if (driver != null) throw new IOException("Run /voxilator driver stop before changing bindings");
+        if (driver != null) throw new IOException("Run /ishdu driver stop before changing bindings");
         return instances;
     }
 

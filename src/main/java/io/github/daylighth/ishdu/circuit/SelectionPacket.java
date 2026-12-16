@@ -1,4 +1,4 @@
-package io.github.daylighth.voxilator.circuit;
+package io.github.daylighth.ishdu.circuit;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.PacketByteBuf;
@@ -8,7 +8,7 @@ import net.minecraft.util.math.BlockPos;
 
 /** Both corners are sent together, including when pos2 is selected first. */
 public final class SelectionPacket {
-    public static final Identifier CHANNEL = new Identifier("voxilator", "selection");
+    public static final Identifier CHANNEL = new Identifier("ishdu", "selection");
 
     private SelectionPacket() {}
 

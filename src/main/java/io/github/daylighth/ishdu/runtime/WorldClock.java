@@ -1,6 +1,6 @@
-package io.github.daylighth.voxilator.runtime;
+package io.github.daylighth.ishdu.runtime;
 
-import io.github.daylighth.voxilator.circuit.CircuitInstances;
+import io.github.daylighth.ishdu.circuit.CircuitInstances;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
