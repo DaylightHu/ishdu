@@ -55,9 +55,7 @@ public final class CircuitCommands {
                 .then(literal("load").then(loadName()
                         .then(argument("anchor", blockPos())
                                 .executes(run(ctx -> ctx.loadAt(false)))
-                                .then(literal("replace").executes(run(ctx -> ctx.loadAt(true)))))))
-                .then(clipboard("copy", false))
-                .then(clipboard("paste", true)));
+                                .then(literal("replace").executes(run(ctx -> ctx.loadAt(true))))))));
 
         // Minecraft consumes the first slash before handing the command to Brigadier.
         dispatcher.register(clipboard("/copy", false));
