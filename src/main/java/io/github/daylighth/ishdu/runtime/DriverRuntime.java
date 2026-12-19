@@ -3,6 +3,7 @@ package io.github.daylighth.ishdu.runtime;
 import io.github.daylighth.ishdu.circuit.CircuitInstances;
 import java.io.IOException;
 import java.nio.file.Path;
+import net.minecraft.server.world.ServerWorld;
 
 /** One runtime per server. Call from the server thread only. */
 public final class DriverRuntime {
@@ -25,9 +26,9 @@ public final class DriverRuntime {
     private WorldClock cycle;
     private boolean allowTick = true;
 
-    public void start(Path directory) throws IOException {
+    public void start(Path directory, ServerWorld world) throws IOException {
         if (driver != null) throw new IOException("Driver already started");
-        driver = new LocalDriver(directory);
+        driver = new LocalDriver(directory, world);
     }
 
     public void stop() {

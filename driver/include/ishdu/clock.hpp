@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -13,6 +15,7 @@
 
 namespace ishdu {
 class Instance;
+struct Pos;
 
 class Clock {
     friend class Instance;
@@ -20,6 +23,14 @@ class Clock {
         int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
         ~Socket() { if (fd >= 0) ::close(fd); }
     } socket_;
+    std::filesystem::path vxc_directory_;
+
+    static const char* run_environment(const char* key) {
+        if (const char* value = std::getenv(key); value && *value) return value;
+        throw std::runtime_error("Run the driver with ishdu run-cpp");
+    }
+
+    std::filesystem::path next_vxc_file() const;
 
     void send_line(std::string line) {
         line += '\n';
@@ -38,9 +49,9 @@ class Clock {
             char c;
             auto n = ::recv(socket_.fd, &c, 1, 0);
             if (n < 0 && errno == EINTR) continue;
-            if (n != 1) throw std::runtime_error("Driver disconnected or timed out. Is the game paused?");
+            if (n != 1) throw std::runtime_error("Driver disconnected or timed out");
             if (c == '\n') break;
-            if (line.size() >= 96) throw std::runtime_error("Long response");
+            if (line.size() >= 4096) throw std::runtime_error("Long response");
             line += c;
         }
         std::istringstream reply(line);
@@ -56,6 +67,10 @@ class Clock {
     }
 
 public:
+    Clock() : Clock(run_environment("ISHDU_SESSION")) {
+        vxc_directory_ = run_environment("ISHDU_VXC_DIR");
+    }
+
     explicit Clock(const std::string& path) {
         unsigned port;
         std::string token;
@@ -80,6 +95,10 @@ public:
     Clock& operator=(const Clock&) = delete;
 
     Instance instance(const std::string& name) &; // defined in circuit.hpp
+    // Load a VXC by its stem at an anchor in the dimension that started the driver.
+    Instance load_vxc(const std::string& file, Pos anchor, bool replace = false) &;
+    // Load from the driver's filesystem in a managed run.
+    Instance load_vxc_file(const std::filesystem::path& file, Pos anchor, bool replace = false) &;
 
     std::int64_t time()   { return request("TIME"); }
     std::int64_t freeze() { return request("FREEZE"); }

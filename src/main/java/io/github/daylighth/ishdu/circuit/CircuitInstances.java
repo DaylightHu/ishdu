@@ -10,18 +10,21 @@ import net.minecraft.block.LeverBlock;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import org.apache.logging.log4j.LogManager;
 
-/** Server-lifetime bindings to live blocks. No copied circuit state or separate clocks. */
+/** Bindings to live blocks. Loaded regions are private to the driver connection. */
 public final class CircuitInstances {
     private static final class Region {
         final ServerWorld world;
         final BlockPos origin;
         final BlockPos size;
+        final BlockPos anchor;
 
-        Region(ServerWorld world, BlockPos origin, BlockPos size) {
+        Region(ServerWorld world, BlockPos origin, BlockPos size, BlockPos anchor) {
             this.world = world;
             this.origin = origin.toImmutable();
             this.size = size.toImmutable();
+            this.anchor = anchor.toImmutable();
         }
 
         BlockPos resolve(String[] fields) throws IOException {
@@ -48,6 +51,60 @@ public final class CircuitInstances {
     }
 
     private final Map<String, Region> regions = new HashMap<>();
+    private int nextLoadedId = 1;
+
+    // Manual bindings are read-only while the listener is open.
+    public CircuitInstances forConnection() {
+        CircuitInstances instances = new CircuitInstances();
+        instances.regions.putAll(regions);
+        return instances;
+    }
+
+    public String loadVxc(ServerWorld world, String command) throws IOException {
+        String[] fields = command.split(" ", -1);
+        boolean replace = fields.length == 5 && fields[4].equals("replace");
+        if (fields.length != 4 && !replace) throw new IOException("invalid-load-command");
+
+        BlockPos target;
+        try {
+            target = new BlockPos(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]),
+                    Integer.parseInt(fields[3]));
+        } catch (NumberFormatException invalid) {
+            throw new IOException("invalid-anchor", invalid);
+        }
+        Circuit circuit = CircuitFile.read(CircuitFile.path(
+                CircuitFile.directory(world.getServer()), fields[0]));
+        BlockPos origin = CircuitEditor.placementOrigin(circuit, target);
+        try {
+            if (Boolean.getBoolean("ishdu.driverRun")) {
+                CircuitEditor.forceDriverChunks(world, origin, circuit.size());
+            }
+            CircuitEditor.place(world, circuit, target, false, replace);
+        } catch (RuntimeException failure) {
+            LogManager.getLogger("Ishdu").error("Failed to place driver circuit " + fields[0], failure);
+            throw new IOException("placement-failed", failure);
+        }
+
+        String name;
+        do {
+            name = "vxc-" + nextLoadedId++;
+        } while (regions.containsKey(name));
+        regions.put(name, new Region(world, origin, circuit.size(), target));
+        return name;
+    }
+
+    public void writebackVxc(String command) throws IOException {
+        String[] fields = command.split(" ", -1);
+        boolean overwrite = fields.length == 3 && fields[2].equals("overwrite");
+        if (fields.length != 2 && !overwrite) throw new IOException("invalid-writeback-command");
+
+        Region region = regions.get(fields[0]);
+        if (region == null) throw new IOException("unknown-instance");
+        BlockPos end = region.origin.add(region.size).add(-1, -1, -1);
+        Circuit snapshot = CircuitEditor.capture(region.world, region.origin, end, region.anchor);
+        CircuitFile.write(CircuitFile.path(CircuitFile.directory(region.world.getServer()), fields[1]),
+                snapshot, overwrite);
+    }
 
     void checkName(String name) throws IOException {
         if (!name.matches("[A-Za-z0-9_-]{1,24}")) throw new IOException("Use 1-24 letters, digits, _ or -");
@@ -55,7 +112,7 @@ public final class CircuitInstances {
     }
 
     void add(String name, ServerWorld world, BlockPos origin, BlockPos size) {
-        regions.put(name, new Region(world, origin, size));
+        regions.put(name, new Region(world, origin, size, origin));
     }
 
     void remove(String name) throws IOException {

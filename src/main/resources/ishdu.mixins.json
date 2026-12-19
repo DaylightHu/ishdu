@@ -4,6 +4,7 @@
     "compatibilityLevel": "JAVA_8",
     "mixins": ["ServerClockMixin", "ServerWorldMixin", "CommandManagerMixin", "SelectionMixin"],
     "client": ["ClientSelectionMixin", "SelectionNetworkMixin", "SelectionRendererMixin"],
+    "server": ["DedicatedDriverServerMixin"],
     "injectors": {
         "defaultRequire": 1
     }

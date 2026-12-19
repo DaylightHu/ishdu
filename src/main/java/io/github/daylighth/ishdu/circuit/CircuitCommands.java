@@ -23,7 +23,6 @@ import net.minecraft.server.command.CommandSource;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
-import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import org.apache.logging.log4j.LogManager;
@@ -39,7 +38,7 @@ public final class CircuitCommands {
                 .then(literal("driver")
                         .then(literal("start").executes(run(ctx -> {
                             Path dir = FabricLoader.getInstance().getGameDir();
-                            DriverRuntime.of(ctx.world.getServer()).start(dir);
+                            DriverRuntime.of(ctx.world.getServer()).start(dir, ctx.world);
                             ctx.feedback("Local driver ready / " + dir.resolve("ishdu.session"));
                         })))
                         .then(literal("stop").executes(run(ctx -> {
@@ -148,7 +147,7 @@ public final class CircuitCommands {
     }
 
     private static Path directory(ServerCommandSource source) {
-        return source.getMinecraftServer().getSavePath(WorldSavePath.ROOT).resolve("ishdu/circuits");
+        return CircuitFile.directory(source.getMinecraftServer());
     }
 
     private static CompletableFuture<Suggestions> suggestFiles(CommandContext<ServerCommandSource> context,

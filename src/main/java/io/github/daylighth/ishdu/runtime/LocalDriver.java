@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.logging.Logger;
+import net.minecraft.server.world.ServerWorld;
 
 /** Opt-in local controller. The I/O thread never accesses Minecraft objects. */
 final class LocalDriver implements Closeable {
@@ -26,7 +27,7 @@ final class LocalDriver implements Closeable {
     private volatile Socket client;
     private volatile WorldClock owner;
 
-    LocalDriver(Path directory) throws IOException {
+    LocalDriver(Path directory, ServerWorld world) throws IOException {
         file = directory.resolve("ishdu.session");
         listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
         boolean created = false;
@@ -36,7 +37,7 @@ final class LocalDriver implements Closeable {
             created = true;
             String descriptor = listener.getLocalPort() + " " + token + "\n";
             Files.write(file, descriptor.getBytes(StandardCharsets.US_ASCII));
-            Thread worker = new Thread(this::serve, "Ishdu local driver");
+            Thread worker = new Thread(() -> serve(world), "Ishdu local driver");
             worker.setDaemon(true);
             worker.start();
         } catch (IOException | RuntimeException error) {
@@ -50,7 +51,8 @@ final class LocalDriver implements Closeable {
         return owner;
     }
 
-    private void serve() {
+    private void serve(ServerWorld world) {
+        boolean managed = Boolean.getBoolean("ishdu.driverRun");
         while (!listener.isClosed()) {
             try (Socket socket = listener.accept()) {
                 client = socket;
@@ -58,9 +60,16 @@ final class LocalDriver implements Closeable {
                 socket.setTcpNoDelay(true);
                 InputStream in = new BufferedInputStream(socket.getInputStream());
                 if (!("VX1 " + token).equals(line(socket, in, 3000, 64))) continue;
-                WorldClock clock = new WorldClock();
+                WorldClock clock = new WorldClock(world);
                 owner = clock;
                 while (!listener.isClosed()) {
+                    if (managed) {
+                        // A managed driver can compute between requests. Its process owns the run.
+                        socket.setSoTimeout(0);
+                        in.mark(1);
+                        if (in.read() == -1) break;
+                        in.reset();
+                    }
                     String command = line(socket, in, 15000, 4096);
                     String reply = clock.submit(command).get(15, TimeUnit.SECONDS);
                     socket.getOutputStream().write((reply + "\n").getBytes(StandardCharsets.US_ASCII));

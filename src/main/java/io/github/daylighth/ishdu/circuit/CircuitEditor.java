@@ -123,13 +123,18 @@ public final class CircuitEditor {
         return pos.getX() + " " + pos.getY() + " " + pos.getZ();
     }
 
-    private static void checkRegion(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
+    private static BlockPos checkBounds(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
         Circuit.volume(size);
         BlockPos end = origin.add(size).add(-1, -1, -1);
         if (World.isHeightInvalid(origin) || World.isHeightInvalid(end)
                 || !world.getWorldBorder().contains(origin) || !world.getWorldBorder().contains(end)) {
             throw new IOException("Selection outside world bounds");
         }
+        return end;
+    }
+
+    private static void checkRegion(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
+        BlockPos end = checkBounds(world, origin, size);
         for (int x = origin.getX() >> 4; x <= (end.getX() >> 4); x++) {
             for (int z = origin.getZ() >> 4; z <= (end.getZ() >> 4); z++) {
                 if (!world.isChunkLoaded(x, z)) {
@@ -139,9 +144,29 @@ public final class CircuitEditor {
         }
     }
 
+    static void forceDriverChunks(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
+        BlockPos end = checkBounds(world, origin, size);
+        for (int x = origin.getX() >> 4; x <= end.getX() >> 4; x++) {
+            for (int z = origin.getZ() >> 4; z <= end.getZ() >> 4; z++) {
+                world.setChunkForced(x, z, true);
+            }
+        }
+    }
+
+    static BlockPos placementOrigin(Circuit circuit, BlockPos target) throws IOException {
+        BlockPos anchor = circuit.anchor();
+        try {
+            return new BlockPos(Math.subtractExact(target.getX(), anchor.getX()),
+                    Math.subtractExact(target.getY(), anchor.getY()),
+                    Math.subtractExact(target.getZ(), anchor.getZ()));
+        } catch (ArithmeticException invalid) {
+            throw new IOException("Placement outside world bounds", invalid);
+        }
+    }
+
     static String place(ServerWorld world, Circuit circuit, BlockPos target,
                         boolean skipAir, boolean replace) throws IOException {
-        BlockPos origin = target.subtract(circuit.anchor());
+        BlockPos origin = placementOrigin(circuit, target);
         checkRegion(world, origin, circuit.size());
         if (!replace) {
             BlockPos occupied = circuit.firstOccupied(world, origin, skipAir);

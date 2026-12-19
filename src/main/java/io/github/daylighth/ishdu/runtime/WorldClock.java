@@ -4,6 +4,7 @@ import io.github.daylighth.ishdu.circuit.CircuitInstances;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import net.minecraft.server.world.ServerWorld;
 
 /** One connection, one clock. Only the server thread changes stepping state. */
 final class WorldClock {
@@ -17,10 +18,16 @@ final class WorldClock {
     }
 
     private final AtomicReference<Request> inbox = new AtomicReference<>();
+    private final ServerWorld world;
+    private CircuitInstances instances;
     private boolean frozen;
     private Request stepping;
     private int left;
     private long target;
+
+    WorldClock(ServerWorld world) {
+        this.world = world;
+    }
 
     // The driver thread waits for the answer before sending another command.
     CompletableFuture<String> submit(String command) {
@@ -30,7 +37,7 @@ final class WorldClock {
     }
 
     // One decision for ALL dimensions, before the first world tick.
-    boolean begin(long time, CircuitInstances instances) {
+    boolean begin(long time, CircuitInstances manualBindings) {
         Request request = inbox.getAndSet(null);
         if (request == null) return !frozen || stepping != null;
 
@@ -48,14 +55,28 @@ final class WorldClock {
             left = Integer.parseInt(cmd.substring(5));
             target = time + left;
             return true;
-        } else if (cmd.startsWith("LEVER ") || cmd.startsWith("POWER ") || cmd.startsWith("BUS ")) {
+        } else if (cmd.startsWith("LEVER ") || cmd.startsWith("POWER ")
+                || cmd.startsWith("BUS ") || cmd.startsWith("LOAD ")
+                || cmd.startsWith("WRITEBACK ")) {
             if (!frozen) {
                 request.reply.complete("ERR freeze-first");
                 return true;
             }
             try {
-                String value = cmd.startsWith("BUS ") ? instances.bus(cmd.substring(4))
-                        : Integer.toString(instances.access(cmd));
+                if (instances == null) instances = manualBindings.forConnection();
+                if (cmd.startsWith("WRITEBACK ")) {
+                    instances.writebackVxc(cmd.substring(10));
+                    request.reply.complete("OK " + time + " frozen");
+                    return false;
+                }
+                String value;
+                if (cmd.startsWith("LOAD ")) {
+                    value = instances.loadVxc(world, cmd.substring(5));
+                } else if (cmd.startsWith("BUS ")) {
+                    value = instances.bus(cmd.substring(4));
+                } else {
+                    value = Integer.toString(instances.access(cmd));
+                }
                 request.reply.complete("OK " + time + " frozen " + value);
             } catch (IOException invalid) {
                 request.reply.complete("ERR " + invalid.getMessage());

@@ -11,9 +11,15 @@ import java.util.zip.GZIPInputStream;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.PositionTracker;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.WorldSavePath;
 
 public final class CircuitFile {
     private CircuitFile() {}
+
+    static Path directory(MinecraftServer server) {
+        return server.getSavePath(WorldSavePath.ROOT).resolve("ishdu/circuits");
+    }
 
     public static Path path(Path directory, String name) throws IOException {
         if (!name.matches("[a-zA-Z0-9_-]{1,64}")) {

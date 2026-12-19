@@ -2,8 +2,10 @@
 
 #include <ishdu/clock.hpp>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <limits>
+#include <system_error>
 #include <utility>
 
 namespace ishdu {
@@ -21,6 +23,52 @@ struct BusSample {
     std::int64_t tick;
     std::uint64_t value;
 };
+
+inline void validate_vxc_name(const std::string& file) {
+    if (file.empty() || file.size() > 64 ||
+        file.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+            != std::string::npos)
+        throw std::invalid_argument("Expected a VXC file name without the .vxc suffix");
+}
+
+namespace detail {
+struct StagedVxc {
+    const std::filesystem::path path;
+
+    ~StagedVxc() {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+};
+
+inline void publish_vxc(const std::filesystem::path& source,
+                        const std::filesystem::path& destination, bool overwrite) {
+    namespace fs = std::filesystem;
+    auto name = (fs::absolute(destination).parent_path() / ".ishdu.XXXXXXXX").string();
+    if (!::mkdtemp(name.data()))
+        throw std::system_error(errno, std::generic_category(), "Cannot stage the VXC output");
+
+    struct Directory {
+        const std::string& path;
+        ~Directory() {
+            std::error_code ignored;
+            fs::remove_all(path, ignored);
+        }
+    } dir{name};
+    const auto copy = fs::path(dir.path) / "output.vxc";
+    fs::copy_file(source, copy);
+    if (overwrite) fs::rename(copy, destination);
+    else fs::create_hard_link(copy, destination);
+}
+} // namespace detail
+
+inline std::filesystem::path Clock::next_vxc_file() const {
+    if (vxc_directory_.empty())
+        throw std::logic_error("File-based VXC operations require a managed World()");
+    static std::atomic<unsigned long> next{0};
+    return vxc_directory_ / ("driver-" + std::to_string(::getpid()) + "-" +
+                             std::to_string(next.fetch_add(1, std::memory_order_relaxed)) + ".vxc");
+}
 
 // Handles borrow their Clock. All instances on it advance together.
 class Instance {
@@ -100,6 +148,21 @@ public:
 
     Lever lever(Pos p) const { return Lever(world_, "LEVER " + address(p)); }
 
+    // Capture this instance to a VXC in its world's circuit directory.
+    void writeback_vxc(const std::string& file, bool overwrite = false) const {
+        validate_vxc_name(file);
+        std::string command = "WRITEBACK " + name_ + " " + file;
+        if (overwrite) command += " overwrite";
+        world_.request(command);
+    }
+
+    // Write to a path chosen by the driver. Existing files are preserved by default.
+    void writeback_vxc_file(const std::filesystem::path& file, bool overwrite = false) const {
+        const detail::StagedVxc staged{world_.next_vxc_file()};
+        writeback_vxc(staged.path.stem().string());
+        detail::publish_vxc(staged.path, file, overwrite);
+    }
+
     // Side is the direction the signal travels, from the named block to its neighbor.
     Output output(Pos p, Side side) const {
         static const char* const names[] = {"north", "south", "east", "west", "up", "down"};
@@ -110,6 +173,23 @@ public:
 };
 
 inline Instance Clock::instance(const std::string& name) & { return Instance(*this, name); }
+
+inline Instance Clock::load_vxc(const std::string& file, Pos anchor, bool replace) & {
+    validate_vxc_name(file);
+    std::string command = "LOAD " + file + " " + std::to_string(anchor.x) + " "
+        + std::to_string(anchor.y) + " " + std::to_string(anchor.z);
+    if (replace) command += " replace";
+    std::string name;
+    request(command, &name);
+    return Instance(*this, name);
+}
+
+inline Instance Clock::load_vxc_file(const std::filesystem::path& file, Pos anchor, bool replace) & {
+    const detail::StagedVxc staged{next_vxc_file()};
+    std::filesystem::copy_file(file, staged.path);
+    return load_vxc(staged.path.stem().string(), anchor, replace);
+}
+
 using World = Clock;
 using Lever = Instance::Lever;
 using Output = Instance::Output;

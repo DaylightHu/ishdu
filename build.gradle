@@ -12,6 +12,18 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 8
 }
 
+def ishduRunDirectory = providers.gradleProperty('ishduRunDirectory')
+if (ishduRunDirectory.isPresent()) {
+    loom {
+        runs {
+            server {
+                runDir ishduRunDirectory.get()
+                property 'ishdu.driverRun', 'true'
+            }
+        }
+    }
+}
+
 version = '0.1.0'
 
 tasks.named('processResources') {
