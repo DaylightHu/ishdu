@@ -21,8 +21,14 @@ int main(int argc, char** argv) {
         World world;
         world.freeze();
         // 这里的{x, y, z}要填入你自己的坐标
-        auto and_gate = world.load_vxc_file(argv[1], {x, y, z});
-        run(world, and_gate);
+        // auto my_machine = world.load_vxc_file(argv[1], {x, y, z});
+        // run(world, my_machine);
+        // 你也可以考虑写回
+        // my_machine.writeback_save(
+        //     "/path/to/saves/my_world",
+        //     "minecraft:overworld",
+        //     {x, y, z}   
+        // )
         world.resume();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
