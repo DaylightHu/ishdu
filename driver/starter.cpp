@@ -13,17 +13,18 @@ void run(World& world) {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::cerr << "Usage: starter /path/to/ishdu.session\n";
+        std::cerr << "Usage: and_gate /path/to/and_gate.vxc\n";
         return 2;
     }
 
     try {
-        World world(argv[1]);
+        World world;
         world.freeze();
-        run(world);
+        // 这里的{x, y, z}要填入你自己的坐标
+        auto and_gate = world.load_vxc_file(argv[1], {x, y, z});
+        run(world, and_gate);
         world.resume();
     } catch (const std::exception& error) {
-        // 连接断开后，服务端会释放世界时钟。已经写入的输入会保留。
         std::cerr << error.what() << '\n';
         return 1;
     }
