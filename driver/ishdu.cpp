@@ -1,3 +1,5 @@
+#include "run_profile.hpp"
+
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -154,7 +156,9 @@ void write_file(const fs::path& path, std::string_view content) {
 }
 
 int run_cpp(const fs::path& root, const fs::path& source, std::vector<std::string> arguments) {
-    if (!fs::is_regular_file(source)) throw std::runtime_error("Driver source does not exist");
+    const auto driver_source = fs::absolute(source);
+    if (!fs::is_regular_file(driver_source))
+        throw std::runtime_error("Expected a driver source file at " + driver_source.string());
     const auto runs = root / "build/ishdu-runs";
     fs::create_directories(runs);
     const TemporaryDirectory run(runs);
@@ -162,7 +166,7 @@ int run_cpp(const fs::path& root, const fs::path& source, std::vector<std::strin
     const char* cxx = std::getenv("CXX");
     {
         Process compile({cxx && *cxx ? cxx : "c++", "-std=c++17", "-O2",
-                         "-I", (root / "driver/include").string(), fs::absolute(source).string(),
+                         "-I", (root / "driver/include").string(), driver_source.string(),
                          "-o", binary.string()});
         if (const int status = compile.wait()) return status;
     }
@@ -201,9 +205,12 @@ int run_cpp(const fs::path& root, const fs::path& source, std::vector<std::strin
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool from_profile = argc >= 4 && std::string_view(argv[3]) == "--profile";
     if (argc < 4 || std::string_view(argv[1]) != "run-cpp" ||
-        std::string_view(argv[2]) != "--accept-eula") {
+        std::string_view(argv[2]) != "--accept-eula" ||
+        (from_profile && (argc < 5 || !*argv[4]))) {
         std::cerr << "Usage: ishdu run-cpp --accept-eula DRIVER.cpp [ARG ...]\n"
+                     "       ishdu run-cpp --accept-eula --profile NAME [ARG ...]\n"
                      "--accept-eula confirms the Minecraft EULA (https://www.minecraft.net/eula).\n";
         return 2;
     }
@@ -213,6 +220,11 @@ int main(int argc, char** argv) {
         const auto root = fs::current_path();
         if (!fs::is_regular_file(root / "gradlew") || !fs::is_directory(root / "driver/include"))
             throw std::runtime_error("Run this command from the Išdu repository root");
+        if (from_profile) {
+            auto profile = ishdu::read_run_profile(argv[4]);
+            profile.args.insert(profile.args.end(), argv + 5, argv + argc);
+            return run_cpp(root, profile.driver, std::move(profile.args));
+        }
         return run_cpp(root, argv[3], {argv + 4, argv + argc});
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
