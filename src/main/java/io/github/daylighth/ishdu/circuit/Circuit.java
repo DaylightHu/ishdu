@@ -46,6 +46,31 @@ public final class Circuit {
         return anchor;
     }
 
+    int index(int x, int y, int z) {
+        return (y * size.getZ() + z) * size.getX() + x;
+    }
+
+    BlockState[] blockStates() {
+        return blockStates(palette);
+    }
+
+    private static BlockState[] blockStates(ListTag palette) {
+        BlockState[] states = new BlockState[palette.size()];
+        for (int i = 0; i < states.length; i++) {
+            states[i] = NbtHelper.toBlockState(palette.getCompound(i));
+        }
+        return states;
+    }
+
+    BlockState state(int index, BlockState[] states) {
+        return states[blocks[index]];
+    }
+
+    CompoundTag blockEntity(int index) {
+        CompoundTag entity = entities.get(index);
+        return entity == null ? null : entity.copy();
+    }
+
     static int volume(BlockPos size) throws IOException {
         int x = size.getX(), y = size.getY(), z = size.getZ();
         if (x <= 0 || y <= 0 || z <= 0 || y > 256 || (long) x * z > MAX_VOLUME / y) {
@@ -169,10 +194,9 @@ public final class Circuit {
         if (blocks.length != volume(size) || palette.isEmpty() || palette.size() > blocks.length) {
             throw new IOException("Invalid Blocks or Palette length");
         }
-        BlockState[] states = new BlockState[palette.size()];
+        BlockState[] states = blockStates(palette);
         for (int i = 0; i < states.length; i++) {
             CompoundTag entry = palette.getCompound(i);
-            states[i] = NbtHelper.toBlockState(entry);
             // Vanilla silently substitutes defaults for unknown blocks and properties.
             if (!NbtHelper.fromBlockState(states[i]).equals(entry)) {
                 throw new IOException("Unknown or incomplete block state at Palette[" + i + "]: " + entry);

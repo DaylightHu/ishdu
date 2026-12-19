@@ -1,6 +1,9 @@
 package io.github.daylighth.ishdu.circuit;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -8,6 +11,7 @@ import java.util.Set;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.LeverBlock;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import org.apache.logging.log4j.LogManager;
@@ -100,10 +104,47 @@ public final class CircuitInstances {
 
         Region region = regions.get(fields[0]);
         if (region == null) throw new IOException("unknown-instance");
-        BlockPos end = region.origin.add(region.size).add(-1, -1, -1);
-        Circuit snapshot = CircuitEditor.capture(region.world, region.origin, end, region.anchor);
         CircuitFile.write(CircuitFile.path(CircuitFile.directory(region.world.getServer()), fields[1]),
-                snapshot, overwrite);
+                snapshot(region), overwrite);
+    }
+
+    public void writebackSave(String command) throws IOException {
+        if (!Boolean.getBoolean("ishdu.driverRun")) throw new IOException("Managed run required");
+        String[] fields = command.split(" ", -1);
+        if (fields.length != 6) throw new IOException("Invalid save writeback arguments");
+        Region region = regions.get(fields[0]);
+        if (region == null) throw new IOException("unknown-instance");
+
+        try {
+            Identifier dimension = new Identifier(fields[1]);
+            BlockPos anchor = new BlockPos(Integer.parseInt(fields[2]), Integer.parseInt(fields[3]),
+                    Integer.parseInt(fields[4]));
+            Path save = decodePath(fields[5]);
+            SaveWriteback.write(save, dimension, anchor, snapshot(region));
+        } catch (RuntimeException failure) {
+            throw new IOException("Save writeback failed: " + failure.getMessage(), failure);
+        }
+    }
+
+    private static Circuit snapshot(Region region) throws IOException {
+        BlockPos end = region.origin.add(region.size).add(-1, -1, -1);
+        return CircuitEditor.capture(region.world, region.origin, end, region.anchor);
+    }
+
+    private static Path decodePath(String encoded) throws IOException {
+        if (encoded.isEmpty() || encoded.length() % 2 != 0) {
+            throw new IOException("Invalid save path");
+        }
+        byte[] path = new byte[encoded.length() / 2];
+        for (int i = 0; i < path.length; i++) {
+            int high = Character.digit(encoded.charAt(2 * i), 16);
+            int low = Character.digit(encoded.charAt(2 * i + 1), 16);
+            if (high < 0 || low < 0) throw new IOException("Invalid save path");
+            path[i] = (byte) (16 * high + low);
+        }
+        Path result = Paths.get(new String(path, StandardCharsets.UTF_8));
+        if (!result.isAbsolute()) throw new IOException("Expected an absolute save path");
+        return result;
     }
 
     void checkName(String name) throws IOException {

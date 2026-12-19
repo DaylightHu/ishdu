@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -70,8 +71,10 @@ final class LocalDriver implements Closeable {
                         if (in.read() == -1) break;
                         in.reset();
                     }
-                    String command = line(socket, in, 15000, 4096);
-                    String reply = clock.submit(command).get(15, TimeUnit.SECONDS);
+                    String command = line(socket, in, 15000, 16384);
+                    CompletableFuture<String> pending = clock.submit(command);
+                    String reply = managed && command.startsWith("SAVE ")
+                            ? pending.get() : pending.get(15, TimeUnit.SECONDS);
                     socket.getOutputStream().write((reply + "\n").getBytes(StandardCharsets.US_ASCII));
                 }
             } catch (InterruptedException interrupted) {

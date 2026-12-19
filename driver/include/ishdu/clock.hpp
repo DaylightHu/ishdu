@@ -42,6 +42,25 @@ class Clock {
         }
     }
 
+    void request_save(const std::string& command) {
+        // A save can outlast an ordinary clock request. Wait for its actual result.
+        timeval original{};
+        socklen_t length = sizeof original;
+        if (::getsockopt(socket_.fd, SOL_SOCKET, SO_RCVTIMEO, &original, &length) < 0)
+            throw std::runtime_error("Cannot read driver socket timeout");
+        const timeval blocking{};
+        if (::setsockopt(socket_.fd, SOL_SOCKET, SO_RCVTIMEO, &blocking, sizeof blocking) < 0)
+            throw std::runtime_error("Cannot set save writeback timeout");
+        struct RestoreTimeout {
+            int socket;
+            timeval original;
+            ~RestoreTimeout() {
+                ::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &original, sizeof original);
+            }
+        } restore{socket_.fd, original};
+        request(command);
+    }
+
     std::int64_t request(const std::string& command, std::string* value = nullptr) {
         send_line(command);
         std::string line;

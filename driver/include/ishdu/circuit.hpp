@@ -163,6 +163,27 @@ public:
         detail::publish_vxc(staged.path, file, overwrite);
     }
 
+    // Update the matching selection in a closed Minecraft 1.16.2 save.
+    void writeback_save(const std::filesystem::path& save, const std::string& dimension, Pos anchor) const {
+        if (world_.vxc_directory_.empty()) throw std::logic_error("Save writeback requires a managed World()");
+        if (dimension.empty() ||
+            dimension.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-./:") != std::string::npos) {
+            throw std::invalid_argument("Expected a Minecraft dimension identifier");
+        }
+        if (save.empty()) throw std::invalid_argument("Expected a Minecraft save directory");
+        const auto path = std::filesystem::absolute(save).string();
+        const char hex[] = "0123456789abcdef";
+        std::string encoded;
+        encoded.reserve(path.size() * 2);
+        for (unsigned char byte : path) {
+            encoded += hex[byte >> 4];
+            encoded += hex[byte & 15];
+        }
+        world_.request_save("SAVE " + name_ + " " + dimension + " "
+            + std::to_string(anchor.x) + " " + std::to_string(anchor.y) + " "
+            + std::to_string(anchor.z) + " " + encoded);
+    }
+
     // Side is the direction the signal travels, from the named block to its neighbor.
     Output output(Pos p, Side side) const {
         static const char* const names[] = {"north", "south", "east", "west", "up", "down"};

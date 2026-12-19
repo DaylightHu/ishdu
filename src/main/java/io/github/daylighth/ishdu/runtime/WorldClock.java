@@ -57,15 +57,16 @@ final class WorldClock {
             return true;
         } else if (cmd.startsWith("LEVER ") || cmd.startsWith("POWER ")
                 || cmd.startsWith("BUS ") || cmd.startsWith("LOAD ")
-                || cmd.startsWith("WRITEBACK ")) {
+                || cmd.startsWith("WRITEBACK ") || cmd.startsWith("SAVE ")) {
             if (!frozen) {
                 request.reply.complete("ERR freeze-first");
                 return true;
             }
             try {
                 if (instances == null) instances = manualBindings.forConnection();
-                if (cmd.startsWith("WRITEBACK ")) {
-                    instances.writebackVxc(cmd.substring(10));
+                if (cmd.startsWith("WRITEBACK ") || cmd.startsWith("SAVE ")) {
+                    if (cmd.startsWith("SAVE ")) instances.writebackSave(cmd.substring(5));
+                    else instances.writebackVxc(cmd.substring(10));
                     request.reply.complete("OK " + time + " frozen");
                     return false;
                 }
@@ -79,7 +80,8 @@ final class WorldClock {
                 }
                 request.reply.complete("OK " + time + " frozen " + value);
             } catch (IOException invalid) {
-                request.reply.complete("ERR " + invalid.getMessage());
+                String message = String.valueOf(invalid.getMessage()).replace('\n', ' ').replace('\r', ' ');
+                request.reply.complete("ERR " + message);
             }
             return false;
         } else if (!"TIME".equals(cmd)) {
