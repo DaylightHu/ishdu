@@ -56,6 +56,7 @@ final class WorldClock {
             target = time + left;
             return true;
         } else if (cmd.startsWith("LEVER ") || cmd.startsWith("POWER ")
+                || cmd.startsWith("LEVER_AT ") || cmd.startsWith("POWER_AT ")
                 || cmd.startsWith("BUS ") || cmd.startsWith("LOAD ")
                 || cmd.startsWith("WRITEBACK ") || cmd.startsWith("SAVE ")) {
             if (!frozen) {

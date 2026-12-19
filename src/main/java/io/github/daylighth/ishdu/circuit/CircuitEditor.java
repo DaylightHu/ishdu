@@ -65,7 +65,9 @@ public final class CircuitEditor {
         BlockPos origin = minCorner(a, b);
         BlockPos size = dimensions(a, b);
         checkRegion(world, origin, size);
-        return Circuit.capture(world, origin, size, anchor == null ? origin : anchor);
+        BlockPos worldAnchor = anchor == null ? origin : anchor;
+        return Circuit.capture(world, origin, size, worldAnchor)
+                .withSource(new Circuit.Source(worldAnchor, world.getRegistryKey().getValue()));
     }
 
     void copy(Circuit circuit, boolean skipAir) {

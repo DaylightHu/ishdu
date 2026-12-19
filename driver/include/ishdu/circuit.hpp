@@ -9,7 +9,6 @@
 #include <utility>
 
 namespace ishdu {
-// Coordinates start at the minimum corner of the region, just like VXC blocks.
 struct Pos { int x, y, z; };
 enum class Side { north, south, east, west, up, down };
 
@@ -85,10 +84,32 @@ class Instance {
             throw std::invalid_argument("Invalid instance name");
     }
 
-    std::string address(Pos p) const {
-        for (int n : {p.x, p.y, p.z})
-            if (n < 0 || n >= 131072) throw std::out_of_range("Invalid local coordinate");
+    std::string address(Pos p, bool world_coordinates = false) const {
+        if (!world_coordinates) {
+            for (int n : {p.x, p.y, p.z})
+                if (n < 0 || n >= 131072) throw std::out_of_range("Invalid local coordinate");
+        }
         return name_ + " " + std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z);
+    }
+
+    static const char* side_name(Side side) {
+        static const char* const names[] = {"north", "south", "east", "west", "up", "down"};
+        auto index = static_cast<unsigned>(side);
+        if (index >= 6) throw std::invalid_argument("Invalid output side");
+        return names[index];
+    }
+
+    static std::string save_path(const std::filesystem::path& save) {
+        if (save.empty()) throw std::invalid_argument("Expected a Minecraft save directory");
+        const auto path = std::filesystem::absolute(save).string();
+        const char hex[] = "0123456789abcdef";
+        std::string encoded;
+        encoded.reserve(path.size() * 2);
+        for (unsigned char byte : path) {
+            encoded += hex[byte >> 4];
+            encoded += hex[byte & 15];
+        }
+        return encoded;
     }
 
     static Sample access(Clock& world, const std::string& cmd) {
@@ -148,6 +169,9 @@ public:
 
     Lever lever(Pos p) const { return Lever(world_, "LEVER " + address(p)); }
 
+    // World coordinates in the dimension where this instance is running.
+    Lever lever_at(Pos p) const { return Lever(world_, "LEVER_AT " + address(p, true)); }
+
     // Capture this instance to a VXC in its world's circuit directory.
     void writeback_vxc(const std::string& file, bool overwrite = false) const {
         validate_vxc_name(file);
@@ -170,26 +194,24 @@ public:
             dimension.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-./:") != std::string::npos) {
             throw std::invalid_argument("Expected a Minecraft dimension identifier");
         }
-        if (save.empty()) throw std::invalid_argument("Expected a Minecraft save directory");
-        const auto path = std::filesystem::absolute(save).string();
-        const char hex[] = "0123456789abcdef";
-        std::string encoded;
-        encoded.reserve(path.size() * 2);
-        for (unsigned char byte : path) {
-            encoded += hex[byte >> 4];
-            encoded += hex[byte & 15];
-        }
         world_.request_save("SAVE " + name_ + " " + dimension + " "
             + std::to_string(anchor.x) + " " + std::to_string(anchor.y) + " "
-            + std::to_string(anchor.z) + " " + encoded);
+            + std::to_string(anchor.z) + " " + save_path(save));
+    }
+
+    // Use the dimension and region recorded by the VXC instead of a caller-supplied anchor.
+    void writeback_save(const std::filesystem::path& save) const {
+        if (world_.vxc_directory_.empty()) throw std::logic_error("Save writeback requires a managed World()");
+        world_.request_save("SAVE " + name_ + " " + save_path(save));
     }
 
     // Side is the direction the signal travels, from the named block to its neighbor.
     Output output(Pos p, Side side) const {
-        static const char* const names[] = {"north", "south", "east", "west", "up", "down"};
-        auto i = static_cast<unsigned>(side);
-        if (i >= 6) throw std::invalid_argument("Invalid output side");
-        return Output(world_, "POWER " + address(p) + " " + names[i]);
+        return Output(world_, "POWER " + address(p) + " " + side_name(side));
+    }
+
+    Output output_at(Pos p, Side side) const {
+        return Output(world_, "POWER_AT " + address(p, true) + " " + side_name(side));
     }
 };
 
@@ -209,6 +231,16 @@ inline Instance Clock::load_vxc_file(const std::filesystem::path& file, Pos anch
     const detail::StagedVxc staged{next_vxc_file()};
     std::filesystem::copy_file(file, staged.path);
     return load_vxc(staged.path.stem().string(), anchor, replace);
+}
+
+inline Instance Clock::load_vxc_file_at_source(const std::filesystem::path& file, bool replace) & {
+    const detail::StagedVxc staged{next_vxc_file()};
+    std::filesystem::copy_file(file, staged.path);
+    std::string command = "LOAD " + staged.path.stem().string() + " source";
+    if (replace) command += " replace";
+    std::string name;
+    request(command, &name);
+    return Instance(*this, name);
 }
 
 using World = Clock;

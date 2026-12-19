@@ -118,6 +118,8 @@ public:
     Instance load_vxc(const std::string& file, Pos anchor, bool replace = false) &;
     // Load from the driver's filesystem in a managed run.
     Instance load_vxc_file(const std::filesystem::path& file, Pos anchor, bool replace = false) &;
+    // Place a VXC at the world coordinates recorded when it was exported.
+    Instance load_vxc_file_at_source(const std::filesystem::path& file, bool replace = false) &;
 
     std::int64_t time()   { return request("TIME"); }
     std::int64_t freeze() { return request("FREEZE"); }

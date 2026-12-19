@@ -14,6 +14,8 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.registry.Registry;
+import net.minecraft.util.registry.RegistryKey;
 import org.apache.logging.log4j.LogManager;
 
 /** Bindings to live blocks. Loaded regions are private to the driver connection. */
@@ -23,18 +25,21 @@ public final class CircuitInstances {
         final BlockPos origin;
         final BlockPos size;
         final BlockPos anchor;
+        final Circuit.Source source;
 
-        Region(ServerWorld world, BlockPos origin, BlockPos size, BlockPos anchor) {
+        Region(ServerWorld world, BlockPos origin, BlockPos size, BlockPos anchor, Circuit.Source source) {
             this.world = world;
             this.origin = origin.toImmutable();
             this.size = size.toImmutable();
             this.anchor = anchor.toImmutable();
+            this.source = source;
         }
 
-        BlockPos resolve(String[] fields) throws IOException {
-            int x = coordinate(fields[2], size.getX());
-            int y = coordinate(fields[3], size.getY());
-            int z = coordinate(fields[4], size.getZ());
+        BlockPos resolve(String[] fields, boolean worldCoordinates) throws IOException {
+            String error = worldCoordinates ? "coordinate-outside-instance" : "invalid-local-coordinate";
+            int x = coordinate(fields[2], worldCoordinates ? origin.getX() : 0, size.getX(), error);
+            int y = coordinate(fields[3], worldCoordinates ? origin.getY() : 0, size.getY(), error);
+            int z = coordinate(fields[4], worldCoordinates ? origin.getZ() : 0, size.getZ(), error);
             BlockPos pos = origin.add(x, y, z);
             if (!world.getWorldBorder().contains(pos)) throw new IOException("outside-world-border");
             if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
@@ -43,14 +48,14 @@ public final class CircuitInstances {
             return pos;
         }
 
-        private static int coordinate(String text, int limit) throws IOException {
+        private static int coordinate(String text, int origin, int limit, String error) throws IOException {
             try {
-                int value = Integer.parseInt(text);
-                if (value >= 0 && value < limit) return value;
+                long local = (long) Integer.parseInt(text) - origin;
+                if (local >= 0 && local < limit) return (int) local;
             } catch (NumberFormatException ignored) {
                 // Overflow and invalid coordinates are rejected before touching the world.
             }
-            throw new IOException("invalid-local-coordinate");
+            throw new IOException(error);
         }
     }
 
@@ -66,18 +71,27 @@ public final class CircuitInstances {
 
     public String loadVxc(ServerWorld world, String command) throws IOException {
         String[] fields = command.split(" ", -1);
-        boolean replace = fields.length == 5 && fields[4].equals("replace");
-        if (fields.length != 4 && !replace) throw new IOException("invalid-load-command");
+        boolean atSource = fields.length >= 2 && fields[1].equals("source");
+        int arguments = atSource ? 2 : 4;
+        boolean replace = fields.length == arguments + 1 && fields[arguments].equals("replace");
+        if (fields.length != arguments && !replace) throw new IOException("invalid-load-command");
 
-        BlockPos target;
-        try {
-            target = new BlockPos(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]),
-                    Integer.parseInt(fields[3]));
-        } catch (NumberFormatException invalid) {
-            throw new IOException("invalid-anchor", invalid);
-        }
         Circuit circuit = CircuitFile.read(CircuitFile.path(
                 CircuitFile.directory(world.getServer()), fields[0]));
+        BlockPos target;
+        if (atSource) {
+            if (!Boolean.getBoolean("ishdu.driverRun")) throw new IOException("Managed run required");
+            if (circuit.source() == null) throw new IOException("VXC has no saved source location");
+            target = circuit.source().anchor;
+            world = world.getServer().getWorld(RegistryKey.of(Registry.DIMENSION, circuit.source().dimension));
+            if (world == null) throw new IOException("Source dimension is unavailable in the managed world");
+        } else {
+            try {
+                target = coordinates(fields, 1);
+            } catch (NumberFormatException invalid) {
+                throw new IOException("invalid-anchor", invalid);
+            }
+        }
         BlockPos origin = CircuitEditor.placementOrigin(circuit, target);
         try {
             if (Boolean.getBoolean("ishdu.driverRun")) {
@@ -93,7 +107,7 @@ public final class CircuitInstances {
         do {
             name = "vxc-" + nextLoadedId++;
         } while (regions.containsKey(name));
-        regions.put(name, new Region(world, origin, circuit.size(), target));
+        regions.put(name, new Region(world, origin, circuit.size(), target, circuit.source()));
         return name;
     }
 
@@ -111,24 +125,31 @@ public final class CircuitInstances {
     public void writebackSave(String command) throws IOException {
         if (!Boolean.getBoolean("ishdu.driverRun")) throw new IOException("Managed run required");
         String[] fields = command.split(" ", -1);
-        if (fields.length != 6) throw new IOException("Invalid save writeback arguments");
+        if (fields.length != 2 && fields.length != 6) throw new IOException("Invalid save writeback arguments");
         Region region = regions.get(fields[0]);
         if (region == null) throw new IOException("unknown-instance");
 
         try {
-            Identifier dimension = new Identifier(fields[1]);
-            BlockPos anchor = new BlockPos(Integer.parseInt(fields[2]), Integer.parseInt(fields[3]),
-                    Integer.parseInt(fields[4]));
-            Path save = decodePath(fields[5]);
-            SaveWriteback.write(save, dimension, anchor, snapshot(region));
+            Circuit.Source target = region.source;
+            if (fields.length == 6) {
+                target = new Circuit.Source(coordinates(fields, 2), new Identifier(fields[1]));
+            }
+            if (target == null) throw new IOException("VXC has no saved source location");
+            Path save = decodePath(fields[fields.length - 1]);
+            SaveWriteback.write(save, target.dimension, target.anchor, snapshot(region));
         } catch (RuntimeException failure) {
             throw new IOException("Save writeback failed: " + failure.getMessage(), failure);
         }
     }
 
+    private static BlockPos coordinates(String[] fields, int start) {
+        return new BlockPos(Integer.parseInt(fields[start]), Integer.parseInt(fields[start + 1]),
+                Integer.parseInt(fields[start + 2]));
+    }
+
     private static Circuit snapshot(Region region) throws IOException {
         BlockPos end = region.origin.add(region.size).add(-1, -1, -1);
-        return CircuitEditor.capture(region.world, region.origin, end, region.anchor);
+        return CircuitEditor.capture(region.world, region.origin, end, region.anchor).withSource(region.source);
     }
 
     private static Path decodePath(String encoded) throws IOException {
@@ -153,7 +174,7 @@ public final class CircuitInstances {
     }
 
     void add(String name, ServerWorld world, BlockPos origin, BlockPos size) {
-        regions.put(name, new Region(world, origin, size, origin));
+        regions.put(name, new Region(world, origin, size, origin, null));
     }
 
     void remove(String name) throws IOException {
@@ -199,15 +220,17 @@ public final class CircuitInstances {
 
     private Port resolve(String command) throws IOException {
         String[] fields = command.split(" ", -1);
-        boolean signal = fields[0].equals("POWER");
+        boolean worldCoordinates = fields[0].equals("POWER_AT") || fields[0].equals("LEVER_AT");
+        boolean signal = fields[0].equals("POWER") || fields[0].equals("POWER_AT");
         if (signal) {
             if (fields.length != 6) throw new IOException("invalid-port-command");
-        } else if (!fields[0].equals("LEVER") || (fields.length != 5 && fields.length != 6)) {
+        } else if ((!fields[0].equals("LEVER") && !fields[0].equals("LEVER_AT"))
+                || (fields.length != 5 && fields.length != 6)) {
             throw new IOException("invalid-port-command");
         }
         Region region = regions.get(fields[1]);
         if (region == null) throw new IOException("unknown-instance");
-        BlockPos pos = region.resolve(fields);
+        BlockPos pos = region.resolve(fields, worldCoordinates);
         if (signal) {
             for (Direction side : Direction.values()) {
                 if (side.getName().equals(fields[5])) return new Port(region.world, pos, side, null);

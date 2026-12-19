@@ -13,6 +13,7 @@ import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.structure.Structure;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.BlockView;
@@ -28,14 +29,34 @@ public final class Circuit {
     private final ListTag palette;
     private final int[] blocks;
     private final Map<Integer, CompoundTag> entities;
+    private final Source source;
+
+    static final class Source {
+        final BlockPos anchor;
+        final Identifier dimension;
+
+        Source(BlockPos anchor, Identifier dimension) {
+            this.anchor = anchor.toImmutable();
+            this.dimension = dimension;
+        }
+    }
 
     private Circuit(BlockPos size, BlockPos anchor, ListTag palette, int[] blocks,
-                    Map<Integer, CompoundTag> entities) {
+                    Map<Integer, CompoundTag> entities, Source source) {
         this.size = size;
         this.anchor = anchor;
         this.palette = palette;
         this.blocks = blocks;
         this.entities = entities;
+        this.source = source;
+    }
+
+    Source source() {
+        return source;
+    }
+
+    Circuit withSource(Source source) {
+        return new Circuit(size, anchor, palette, blocks, entities, source);
     }
 
     public BlockPos size() {
@@ -109,7 +130,7 @@ public final class Circuit {
                 repeatedEntities.put(i, data);
             }
         }
-        return new Circuit(repeatedSize, BlockPos.ORIGIN, palette, repeatedBlocks, repeatedEntities);
+        return new Circuit(repeatedSize, BlockPos.ORIGIN, palette, repeatedBlocks, repeatedEntities, null);
     }
 
     public static Circuit capture(BlockView world, BlockPos origin, BlockPos size,
@@ -137,7 +158,7 @@ public final class Circuit {
                 entities.put(i, tag);
             }
         }
-        return new Circuit(size, anchor.subtract(origin), palette, blocks, entities);
+        return new Circuit(size, anchor.subtract(origin), palette, blocks, entities, null);
     }
 
     private static int[] xyz(BlockPos pos) {
@@ -150,6 +171,12 @@ public final class Circuit {
         root.putInt("DataVersion", DATA_VERSION);
         root.putIntArray("Size", xyz(size));
         root.putIntArray("Anchor", xyz(anchor));
+        if (source != null) {
+            CompoundTag location = new CompoundTag();
+            location.putIntArray("Anchor", xyz(source.anchor));
+            location.putString("Dimension", source.dimension.toString());
+            root.put("Source", location);
+        }
         root.put("Palette", palette);
         root.putIntArray("Blocks", blocks);
         ListTag records = new ListTag();
@@ -229,7 +256,18 @@ public final class Circuit {
                 }
             }
         }
-        return new Circuit(size, anchor, palette, blocks, entities);
+        Source source = null;
+        if (root.contains("Source")) {
+            if (!root.contains("Source", 10)) throw new IOException("Invalid VXC source location");
+            CompoundTag location = root.getCompound("Source");
+            Identifier dimension = Identifier.tryParse(location.getString("Dimension"));
+            if (dimension == null || !location.contains("Dimension", 8)
+                    || location.getString("Dimension").isEmpty()) {
+                throw new IOException("Invalid VXC source dimension");
+            }
+            source = new Source(vector(location, "Anchor"), dimension);
+        }
+        return new Circuit(size, anchor, palette, blocks, entities, source);
     }
 
     private static ListTag coordinates(BlockPos pos) {
