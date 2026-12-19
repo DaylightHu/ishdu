@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
         //     "/path/to/saves/my_world",
         //     "minecraft:overworld",
         //     {x, y, z}   
-        // )
+        // );
         world.resume();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
