@@ -173,8 +173,30 @@ public final class CircuitInstances {
         if (regions.containsKey(name)) throw new IOException("Already bound. Use /ishdu unbind " + name);
     }
 
-    void add(String name, ServerWorld world, BlockPos origin, BlockPos size) {
-        regions.put(name, new Region(world, origin, size, origin, null));
+    final class Binding {
+        private final String name;
+        private final Region region;
+
+        Binding(String name, ServerWorld world, BlockPos origin, BlockPos size) {
+            this.name = name;
+            region = new Region(world, origin, size, origin, null);
+        }
+
+        void checkReplay(boolean redo) throws IOException {
+            if (redo) {
+                checkName(name);
+            } else if (regions.get(name) != region) {
+                throw new IOException("Binding changed since paste: " + name);
+            }
+        }
+
+        void apply(boolean present) {
+            if (present) {
+                regions.put(name, region);
+            } else {
+                regions.remove(name);
+            }
+        }
     }
 
     void remove(String name) throws IOException {

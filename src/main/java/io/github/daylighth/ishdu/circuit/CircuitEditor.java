@@ -1,6 +1,10 @@
 package io.github.daylighth.ishdu.circuit;
 
+import io.github.daylighth.ishdu.runtime.DriverRuntime;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.WeakHashMap;
@@ -15,11 +19,41 @@ import net.minecraft.world.World;
 
 /** Server-thread state for one connected player. A clipboard can cross dimensions. */
 public final class CircuitEditor {
+    private static final int HISTORY_LIMIT = 15;
     private static final Map<ServerPlayerEntity, CircuitEditor> EDITORS = new WeakHashMap<>();
 
     private final Map<ServerWorld, BlockPos[]> corners = new WeakHashMap<>();
+    private final Map<ServerWorld, History> histories = new WeakHashMap<>();
     private Circuit clipboard;
     private boolean skipAir;
+
+    private static final class Edit {
+        final BlockPos origin;
+        final Circuit before;
+        final Circuit after;
+        final BitSet cells;
+        final CircuitInstances.Binding binding;
+
+        Edit(BlockPos origin, Circuit before, Circuit after, BitSet cells, CircuitInstances.Binding binding) {
+            this.origin = origin.toImmutable();
+            this.before = before;
+            this.after = after;
+            this.cells = cells;
+            this.binding = binding;
+        }
+    }
+
+    private static final class History {
+        final List<Edit> edits = new ArrayList<>();
+        int cursor;
+
+        void record(Edit edit) {
+            edits.subList(cursor, edits.size()).clear();
+            edits.add(edit);
+            if (edits.size() > HISTORY_LIMIT) edits.remove(0);
+            cursor = edits.size();
+        }
+    }
 
     private CircuitEditor() {}
 
@@ -79,7 +113,7 @@ public final class CircuitEditor {
         if (clipboard == null) {
             throw new IOException("Clipboard empty. Use //copy or /ishdu load <name>");
         }
-        return place(world, clipboard, target, skipAir || ignoreAir, replace);
+        return placeEdit(world, clipboard, target, skipAir || ignoreAir, replace);
     }
 
     // A named paste uses the clipboard anchor. A selection binds in place without copying blocks.
@@ -94,11 +128,14 @@ public final class CircuitEditor {
             checkRegion(world, origin, size);
         } else {
             if (clipboard == null) throw new IOException("Clipboard empty. Use //copy or /ishdu load <name>");
-            origin = target.subtract(clipboard.anchor());
+            origin = placementOrigin(clipboard, target);
             size = clipboard.size();
-            paste(world, target, false, false);
         }
-        instances.add(name, world, origin, size);
+        CircuitInstances.Binding binding = instances.new Binding(name, world, origin, size);
+        if (target != null) {
+            place(world, clipboard, target, skipAir, false, this, binding);
+        }
+        binding.apply(true);
         return "Bound " + name + " / origin " + xyz(origin) + " / size " + xyz(size);
     }
 
@@ -117,8 +154,38 @@ public final class CircuitEditor {
         int offset = direction.getDirection() == Direction.AxisDirection.NEGATIVE ? stride * count : stride;
         // The copies form one contiguous volume. Preflight that entire volume before writing.
         BlockPos target = origin.offset(direction, offset);
-        String placed = place(world, repeated, target, skipAir, replace);
+        String placed = placeEdit(world, repeated, target, skipAir, replace);
         return "Stacked " + count + " copies " + direction.getName() + " / " + placed;
+    }
+
+    String replay(ServerWorld world, boolean redo) throws IOException {
+        History history = histories.get(world);
+        int index = history == null ? -1 : history.cursor - (redo ? 0 : 1);
+        if (history == null || index < 0 || index >= history.edits.size()) {
+            throw new IOException(redo ? "No region edit to redo" : "No region edit to undo");
+        }
+        Edit edit = history.edits.get(index);
+        if (edit.binding != null) {
+            DriverRuntime.of(world.getServer()).editInstances();
+            edit.binding.checkReplay(redo);
+        }
+        Circuit target = redo ? edit.after : edit.before;
+        checkRegion(world, edit.origin, target.size());
+        if (!edit.cells.isEmpty()) {
+            Structure structure = target.toStructure(edit.cells);
+            Circuit previous = Circuit.capture(world, edit.origin, target.size(), edit.origin);
+            try {
+                previous.clearBlockEntities(world, edit.origin, edit.cells);
+                placeStructure(world, edit.origin, structure);
+                target.restoreLootTables(world, edit.origin, edit.cells);
+            } catch (RuntimeException failure) {
+                rollback(world, edit.origin, previous, failure);
+                throw failure;
+            }
+        }
+        if (edit.binding != null) edit.binding.apply(redo);
+        history.cursor += redo ? 1 : -1;
+        return (redo ? "Redid" : "Undid") + " edit at " + xyz(edit.origin);
     }
 
     static String xyz(BlockPos pos) {
@@ -168,6 +235,17 @@ public final class CircuitEditor {
 
     static String place(ServerWorld world, Circuit circuit, BlockPos target,
                         boolean skipAir, boolean replace) throws IOException {
+        return place(world, circuit, target, skipAir, replace, null, null);
+    }
+
+    String placeEdit(ServerWorld world, Circuit circuit, BlockPos target,
+                     boolean skipAir, boolean replace) throws IOException {
+        return place(world, circuit, target, skipAir, replace, this, null);
+    }
+
+    private static String place(ServerWorld world, Circuit circuit, BlockPos target,
+                                boolean skipAir, boolean replace, CircuitEditor editor,
+                                CircuitInstances.Binding binding) throws IOException {
         BlockPos origin = placementOrigin(circuit, target);
         checkRegion(world, origin, circuit.size());
         if (!replace) {
@@ -176,20 +254,37 @@ public final class CircuitEditor {
                 throw new IOException("Occupied at " + xyz(occupied) + ". Append replace to overwrite");
             }
         }
-        Structure structure = circuit.toStructure(skipAir);
+        BitSet cells = circuit.placementCells(skipAir);
+        Structure structure = circuit.toStructure(cells);
         Circuit previous = Circuit.capture(world, origin, circuit.size(), origin);
         try {
+            // Clear replaced inventories before vanilla can drop their contents.
+            if (editor != null) previous.clearBlockEntities(world, origin, cells);
             placeStructure(world, origin, structure);
-        } catch (RuntimeException failure) {
-            // Best effort: neighbor updates can also affect the surrounding world.
-            try {
-                placeStructure(world, origin, previous.toStructure(false));
-            } catch (RuntimeException rollback) {
-                failure.addSuppressed(rollback);
+            if (editor != null) {
+                Circuit after = Circuit.capture(world, origin, circuit.size(), origin);
+                BitSet changed = previous.changedCells(after);
+                if (!changed.isEmpty() || binding != null) {
+                    editor.histories.computeIfAbsent(world, ignored -> new History())
+                            .record(new Edit(origin, previous, after, changed, binding));
+                }
             }
+        } catch (IOException | RuntimeException failure) {
+            rollback(world, origin, previous, failure);
             throw failure;
         }
         return "Placed at " + xyz(origin) + " / size " + xyz(circuit.size());
+    }
+
+    private static void rollback(ServerWorld world, BlockPos origin, Circuit previous, Exception failure) {
+        // Best effort: neighbor updates can also affect the surrounding world.
+        try {
+            BitSet cells = previous.placementCells(false);
+            placeStructure(world, origin, previous.toStructure(cells));
+            previous.restoreLootTables(world, origin, cells);
+        } catch (RuntimeException rollback) {
+            failure.addSuppressed(rollback);
+        }
     }
 
     private static void placeStructure(ServerWorld world, BlockPos origin, Structure structure) {

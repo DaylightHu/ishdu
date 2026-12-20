@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.command.CommandSource;
 import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
 import net.minecraft.util.math.BlockPos;
@@ -60,6 +61,8 @@ public final class CircuitCommands {
         dispatcher.register(clipboard("/copy", false));
         dispatcher.register(clipboard("/paste", true));
         dispatcher.register(stack());
+        dispatcher.register(root("/undo").executes(run(ctx -> ctx.replay(false))));
+        dispatcher.register(root("/redo").executes(run(ctx -> ctx.replay(true))));
         dispatcher.register(position(1));
         dispatcher.register(position(2));
     }
@@ -242,7 +245,13 @@ public final class CircuitCommands {
     }
 
     private void loadAt(boolean replace) throws IOException, CommandSyntaxException {
-        feedback(CircuitEditor.place(world, CircuitFile.read(file()), pos("anchor"), false, replace));
+        Circuit circuit = CircuitFile.read(file());
+        BlockPos anchor = pos("anchor");
+        if (source.getEntity() instanceof ServerPlayerEntity) {
+            feedback(editor().placeEdit(world, circuit, anchor, false, replace));
+        } else {
+            feedback(CircuitEditor.place(world, circuit, anchor, false, replace));
+        }
     }
 
     private void edit(boolean paste, boolean skipAir, BlockPos anchor, boolean replace)
@@ -267,6 +276,10 @@ public final class CircuitCommands {
         String name = StringArgumentType.getString(context, "instance");
         DriverRuntime.of(world.getServer()).editInstances().remove(name);
         feedback("Unbound " + name + " / blocks unchanged");
+    }
+
+    private void replay(boolean redo) throws IOException, CommandSyntaxException {
+        feedback(editor().replay(world, redo));
     }
 
     private void stackSelection(boolean hasCount, Direction direction, boolean skipAir, boolean replace)

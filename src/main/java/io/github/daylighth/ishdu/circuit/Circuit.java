@@ -1,18 +1,22 @@
 package io.github.daylighth.ishdu.circuit;
 
 import java.io.IOException;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import net.minecraft.SharedConstants;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.structure.Structure;
+import net.minecraft.util.Clearable;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -304,16 +308,59 @@ public final class Circuit {
         return null;
     }
 
-    // Let vanilla order supports, redstone and block entities and apply neighbor updates.
-    public Structure toStructure(boolean skipAir) {
+    BitSet placementCells(boolean skipAir) {
         boolean[] air = skipAir ? airStates() : null;
+        BitSet cells = new BitSet(blocks.length);
+        for (int i = 0; i < blocks.length; i++) {
+            if (!skipAir || !air[blocks[i]]) cells.set(i);
+        }
+        return cells;
+    }
+
+    BitSet changedCells(Circuit after) {
+        BlockState[] beforeStates = blockStates();
+        BlockState[] afterStates = after.blockStates();
+        BitSet changed = new BitSet(blocks.length);
+        for (int i = 0; i < blocks.length; i++) {
+            if (state(i, beforeStates) != after.state(i, afterStates)
+                    || !Objects.equals(entities.get(i), after.entities.get(i))) {
+                changed.set(i);
+            }
+        }
+        return changed;
+    }
+
+    void clearBlockEntities(BlockView world, BlockPos origin, BitSet cells) {
+        for (int index : entities.keySet()) {
+            if (cells.get(index)) Clearable.clear(world.getBlockEntity(origin.add(local(size, index))));
+        }
+    }
+
+    // Vanilla structure placement picks a new seed for lootable containers.
+    void restoreLootTables(BlockView world, BlockPos origin, BitSet cells) {
+        entities.forEach((index, tag) -> {
+            if (!cells.get(index) || !tag.contains("LootTable", 8)) return;
+            BlockEntity entity = world.getBlockEntity(origin.add(local(size, index)));
+            if (entity instanceof LootableContainerBlockEntity) {
+                ((LootableContainerBlockEntity) entity).setLootTable(
+                        new Identifier(tag.getString("LootTable")), tag.getLong("LootTableSeed"));
+                entity.markDirty();
+            }
+        });
+    }
+
+    public Structure toStructure(boolean skipAir) {
+        return toStructure(placementCells(skipAir));
+    }
+
+    // Let vanilla order supports, redstone and block entities and apply neighbor updates.
+    Structure toStructure(BitSet included) {
         CompoundTag template = new CompoundTag();
         template.put("size", coordinates(size));
         template.put("palette", palette);
         template.put("entities", new ListTag());
         ListTag cells = new ListTag();
-        for (int i = 0; i < blocks.length; i++) {
-            if (skipAir && air[blocks[i]]) continue;
+        for (int i = included.nextSetBit(0); i >= 0; i = included.nextSetBit(i + 1)) {
             CompoundTag cell = new CompoundTag();
             cell.put("pos", coordinates(local(size, i)));
             cell.putInt("state", blocks[i]);
