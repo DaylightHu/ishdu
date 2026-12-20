@@ -4,6 +4,7 @@ import io.github.daylighth.ishdu.runtime.DriverRuntime;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -27,18 +28,26 @@ public final class CircuitEditor {
     private Circuit clipboard;
     private boolean skipAir;
 
-    private static final class Edit {
+    private static final class RegionEdit {
         final BlockPos origin;
         final Circuit before;
         final Circuit after;
         final BitSet cells;
-        final CircuitInstances.Binding binding;
 
-        Edit(BlockPos origin, Circuit before, Circuit after, BitSet cells, CircuitInstances.Binding binding) {
+        RegionEdit(BlockPos origin, Circuit before, Circuit after, BitSet cells) {
             this.origin = origin.toImmutable();
             this.before = before;
             this.after = after;
             this.cells = cells;
+        }
+    }
+
+    private static final class Edit {
+        final List<RegionEdit> regions;
+        final CircuitInstances.Binding binding;
+
+        Edit(List<RegionEdit> regions, CircuitInstances.Binding binding) {
+            this.regions = regions;
             this.binding = binding;
         }
     }
@@ -158,6 +167,56 @@ public final class CircuitEditor {
         return "Stacked " + count + " copies " + direction.getName() + " / " + placed;
     }
 
+    String move(ServerWorld world, int distance, Direction direction, boolean skipAir, boolean replace)
+            throws IOException {
+        BlockPos[] points = selectionCorners(world);
+        BlockPos origin = minCorner(points[0], points[1]);
+        Circuit snapshot = capture(world, points[0], points[1], origin);
+        BlockPos size = snapshot.size();
+        BlockPos target;
+        try {
+            target = new BlockPos(Math.addExact(origin.getX(), direction.getOffsetX() * distance),
+                    Math.addExact(origin.getY(), direction.getOffsetY() * distance),
+                    Math.addExact(origin.getZ(), direction.getOffsetZ() * distance));
+        } catch (ArithmeticException invalid) {
+            throw new IOException("Selection outside world bounds", invalid);
+        }
+        checkRegion(world, target, size);
+        BitSet moved = snapshot.placementCells(skipAir);
+        if (moved.isEmpty()) throw new IOException("Selection contains only air");
+        if (!replace) {
+            BlockPos occupied = snapshot.firstOccupied(world, target, moved, origin);
+            if (occupied != null) {
+                throw new IOException("Occupied at " + xyz(occupied) + ". Append replace to overwrite");
+            }
+        }
+
+        List<RegionEdit> regions = new ArrayList<>(2);
+        int axisLength = direction.getAxis().choose(size.getX(), size.getY(), size.getZ());
+        BitSet writes = new BitSet();
+        if (distance <= axisLength) {
+            // Place touching regions together so vanilla sees the complete move during neighbor updates.
+            BlockPos start = minCorner(origin, target);
+            BlockPos end = origin.equals(start) ? target : origin;
+            BlockPos moveSize = size.add(end.subtract(start));
+            Circuit before = Circuit.captureEdit(world, start, moveSize);
+            Circuit after = snapshot.movePlacement(moveSize, origin.subtract(start), target.subtract(start),
+                    moved, writes);
+            regions.add(new RegionEdit(start, before, after, writes));
+        } else {
+            // Snapshot only the endpoints of a long move.
+            Circuit cleared = snapshot.movePlacement(size, BlockPos.ORIGIN, null, moved, writes);
+            regions.add(new RegionEdit(origin, snapshot, cleared, writes));
+            Circuit before = Circuit.capture(world, target, size, target);
+            regions.add(new RegionEdit(target, before, snapshot, moved));
+        }
+        List<RegionEdit> recorded = applyRegions(world, regions, true);
+        if (!recorded.isEmpty()) {
+            histories.computeIfAbsent(world, ignored -> new History()).record(new Edit(recorded, null));
+        }
+        return "Moved " + distance + " blocks " + direction.getName() + " / origin " + xyz(target);
+    }
+
     String replay(ServerWorld world, boolean redo) throws IOException {
         History history = histories.get(world);
         int index = history == null ? -1 : history.cursor - (redo ? 0 : 1);
@@ -169,23 +228,19 @@ public final class CircuitEditor {
             DriverRuntime.of(world.getServer()).editInstances();
             edit.binding.checkReplay(redo);
         }
-        Circuit target = redo ? edit.after : edit.before;
-        checkRegion(world, edit.origin, target.size());
-        if (!edit.cells.isEmpty()) {
-            Structure structure = target.toStructure(edit.cells);
-            Circuit previous = Circuit.capture(world, edit.origin, target.size(), edit.origin);
-            try {
-                previous.clearBlockEntities(world, edit.origin, edit.cells);
-                placeStructure(world, edit.origin, structure);
-                target.restoreLootTables(world, edit.origin, edit.cells);
-            } catch (RuntimeException failure) {
-                rollback(world, edit.origin, previous, failure);
-                throw failure;
+        List<RegionEdit> replay = new ArrayList<>(edit.regions.size());
+        for (RegionEdit region : edit.regions) {
+            Circuit target = redo ? region.after : region.before;
+            checkLoadedRegion(world, region.origin, target.size());
+            if (!region.cells.isEmpty()) {
+                Circuit previous = Circuit.captureEdit(world, region.origin, target.size());
+                replay.add(new RegionEdit(region.origin, previous, target, region.cells));
             }
         }
+        applyRegions(world, replay, false);
         if (edit.binding != null) edit.binding.apply(redo);
         history.cursor += redo ? 1 : -1;
-        return (redo ? "Redid" : "Undid") + " edit at " + xyz(edit.origin);
+        return (redo ? "Redid" : "Undid") + " edit at " + xyz(edit.regions.get(0).origin);
     }
 
     static String xyz(BlockPos pos) {
@@ -193,7 +248,6 @@ public final class CircuitEditor {
     }
 
     private static BlockPos checkBounds(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
-        Circuit.volume(size);
         BlockPos end = origin.add(size).add(-1, -1, -1);
         if (World.isHeightInvalid(origin) || World.isHeightInvalid(end)
                 || !world.getWorldBorder().contains(origin) || !world.getWorldBorder().contains(end)) {
@@ -203,6 +257,11 @@ public final class CircuitEditor {
     }
 
     private static void checkRegion(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
+        Circuit.volume(size);
+        checkLoadedRegion(world, origin, size);
+    }
+
+    private static void checkLoadedRegion(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
         BlockPos end = checkBounds(world, origin, size);
         for (int x = origin.getX() >> 4; x <= (end.getX() >> 4); x++) {
             for (int z = origin.getZ() >> 4; z <= (end.getZ() >> 4); z++) {
@@ -214,6 +273,7 @@ public final class CircuitEditor {
     }
 
     static void forceDriverChunks(ServerWorld world, BlockPos origin, BlockPos size) throws IOException {
+        Circuit.volume(size);
         BlockPos end = checkBounds(world, origin, size);
         for (int x = origin.getX() >> 4; x <= end.getX() >> 4; x++) {
             for (int z = origin.getZ() >> 4; z <= end.getZ() >> 4; z++) {
@@ -248,13 +308,13 @@ public final class CircuitEditor {
                                 CircuitInstances.Binding binding) throws IOException {
         BlockPos origin = placementOrigin(circuit, target);
         checkRegion(world, origin, circuit.size());
+        BitSet cells = circuit.placementCells(skipAir);
         if (!replace) {
-            BlockPos occupied = circuit.firstOccupied(world, origin, skipAir);
+            BlockPos occupied = circuit.firstOccupied(world, origin, cells, null);
             if (occupied != null) {
                 throw new IOException("Occupied at " + xyz(occupied) + ". Append replace to overwrite");
             }
         }
-        BitSet cells = circuit.placementCells(skipAir);
         Structure structure = circuit.toStructure(cells);
         Circuit previous = Circuit.capture(world, origin, circuit.size(), origin);
         try {
@@ -266,7 +326,8 @@ public final class CircuitEditor {
                 BitSet changed = previous.changedCells(after);
                 if (!changed.isEmpty() || binding != null) {
                     editor.histories.computeIfAbsent(world, ignored -> new History())
-                            .record(new Edit(origin, previous, after, changed, binding));
+                            .record(new Edit(Collections.singletonList(new RegionEdit(origin, previous, after, changed)),
+                                    binding));
                 }
             }
         } catch (IOException | RuntimeException failure) {
@@ -274,6 +335,36 @@ public final class CircuitEditor {
             throw failure;
         }
         return "Placed at " + xyz(origin) + " / size " + xyz(circuit.size());
+    }
+
+    private static List<RegionEdit> applyRegions(ServerWorld world, List<RegionEdit> regions, boolean record)
+            throws IOException {
+        List<Structure> structures = new ArrayList<>(regions.size());
+        for (RegionEdit region : regions) structures.add(region.after.toStructure(region.cells));
+        int applied = 0;
+        try {
+            while (applied < regions.size()) {
+                Structure structure = structures.get(applied);
+                RegionEdit region = regions.get(applied++);
+                region.before.clearBlockEntities(world, region.origin, region.cells);
+                placeStructure(world, region.origin, structure);
+                region.after.restoreLootTables(world, region.origin, region.cells);
+            }
+            if (!record) return Collections.emptyList();
+            List<RegionEdit> recorded = new ArrayList<>(regions.size());
+            for (RegionEdit region : regions) {
+                Circuit after = Circuit.captureEdit(world, region.origin, region.before.size());
+                BitSet changed = region.before.changedCells(after);
+                if (!changed.isEmpty()) recorded.add(new RegionEdit(region.origin, region.before, after, changed));
+            }
+            return recorded;
+        } catch (IOException | RuntimeException failure) {
+            while (applied > 0) {
+                RegionEdit region = regions.get(--applied);
+                rollback(world, region.origin, region.before, failure);
+            }
+            throw failure;
+        }
     }
 
     private static void rollback(ServerWorld world, BlockPos origin, Circuit previous, Exception failure) {

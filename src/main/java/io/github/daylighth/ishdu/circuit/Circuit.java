@@ -9,6 +9,7 @@ import java.util.Objects;
 import net.minecraft.SharedConstants;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.nbt.CompoundTag;
@@ -97,9 +98,13 @@ public final class Circuit {
     }
 
     static int volume(BlockPos size) throws IOException {
+        return volume(size, MAX_VOLUME);
+    }
+
+    private static int volume(BlockPos size, int limit) throws IOException {
         int x = size.getX(), y = size.getY(), z = size.getZ();
-        if (x <= 0 || y <= 0 || z <= 0 || y > 256 || (long) x * z > MAX_VOLUME / y) {
-            throw new IOException("Invalid dimensions or selection exceeds " + MAX_VOLUME + " cells");
+        if (x <= 0 || y <= 0 || z <= 0 || y > 256 || (long) x * z > limit / y) {
+            throw new IOException("Invalid dimensions or selection exceeds " + limit + " cells");
         }
         return x * y * z;
     }
@@ -139,7 +144,17 @@ public final class Circuit {
 
     public static Circuit capture(BlockView world, BlockPos origin, BlockPos size,
                                   BlockPos anchor) throws IOException {
-        int[] blocks = new int[volume(size)];
+        return capture(world, origin, size, anchor, MAX_VOLUME);
+    }
+
+    // A move's history can cover both the source and the destination.
+    static Circuit captureEdit(BlockView world, BlockPos origin, BlockPos size) throws IOException {
+        return capture(world, origin, size, origin, 2 * MAX_VOLUME);
+    }
+
+    private static Circuit capture(BlockView world, BlockPos origin, BlockPos size, BlockPos anchor,
+                                   int limit) throws IOException {
+        int[] blocks = new int[volume(size, limit)];
         Map<BlockState, Integer> indices = new HashMap<>();
         ListTag palette = new ListTag();
         Map<Integer, CompoundTag> entities = new LinkedHashMap<>();
@@ -298,14 +313,18 @@ public final class Circuit {
         return true;
     }
 
-    BlockPos firstOccupied(BlockView world, BlockPos origin, boolean skipAir) {
-        boolean[] air = skipAir ? airStates() : null;
-        for (int i = 0; i < blocks.length; i++) {
-            if (skipAir && air[blocks[i]]) continue;
+    BlockPos firstOccupied(BlockView world, BlockPos origin, BitSet cells, BlockPos movingFrom) {
+        for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) {
             BlockPos pos = origin.add(local(size, i));
+            if (movingFrom != null && contains(pos.subtract(movingFrom))) continue;
             if (!world.getBlockState(pos).isAir()) return pos;
         }
         return null;
+    }
+
+    private boolean contains(BlockPos pos) {
+        return pos.getX() >= 0 && pos.getX() < size.getX() && pos.getY() >= 0 && pos.getY() < size.getY()
+                && pos.getZ() >= 0 && pos.getZ() < size.getZ();
     }
 
     BitSet placementCells(boolean skipAir) {
@@ -315,6 +334,40 @@ public final class Circuit {
             if (!skipAir || !air[blocks[i]]) cells.set(i);
         }
         return cells;
+    }
+
+    // A null destination builds only the source clearing for a disjoint move.
+    Circuit movePlacement(BlockPos regionSize, BlockPos from, BlockPos to, BitSet moved, BitSet writes)
+            throws IOException {
+        int[] result = new int[volume(regionSize, 2 * MAX_VOLUME)];
+        ListTag states = palette.copy();
+        CompoundTag airState = NbtHelper.fromBlockState(Blocks.AIR.getDefaultState());
+        int air = states.indexOf(airState);
+        if (air < 0) {
+            air = states.size();
+            states.add(airState);
+        }
+        Map<Integer, CompoundTag> movedEntities = new LinkedHashMap<>();
+        int width = regionSize.getX();
+        int depth = regionSize.getZ();
+        for (int i = moved.nextSetBit(0); i >= 0; i = moved.nextSetBit(i + 1)) {
+            BlockPos pos = from.add(local(size, i));
+            int index = (pos.getY() * depth + pos.getZ()) * width + pos.getX();
+            result[index] = air;
+            writes.set(index);
+        }
+        // Destination cells take precedence in the overlap, including air in an unmasked move.
+        if (to != null) {
+            for (int i = moved.nextSetBit(0); i >= 0; i = moved.nextSetBit(i + 1)) {
+                BlockPos pos = to.add(local(size, i));
+                int index = (pos.getY() * depth + pos.getZ()) * width + pos.getX();
+                result[index] = blocks[i];
+                writes.set(index);
+                CompoundTag data = entities.get(i);
+                if (data != null) movedEntities.put(index, data);
+            }
+        }
+        return new Circuit(regionSize, BlockPos.ORIGIN, states, result, movedEntities, null);
     }
 
     BitSet changedCells(Circuit after) {

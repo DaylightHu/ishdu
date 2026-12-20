@@ -60,7 +60,8 @@ public final class CircuitCommands {
         // Minecraft consumes the first slash before handing the command to Brigadier.
         dispatcher.register(clipboard("/copy", false));
         dispatcher.register(clipboard("/paste", true));
-        dispatcher.register(stack());
+        dispatcher.register(directionalEdit("/stack", CircuitEditor::stack));
+        dispatcher.register(directionalEdit("/move", CircuitEditor::move));
         dispatcher.register(root("/undo").executes(run(ctx -> ctx.replay(false))));
         dispatcher.register(root("/redo").executes(run(ctx -> ctx.replay(true))));
         dispatcher.register(position(1));
@@ -117,36 +118,43 @@ public final class CircuitCommands {
         command.then(target);
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> stack() {
-        LiteralArgumentBuilder<ServerCommandSource> command = root("/stack");
-        addStackOptions(command, false);
+    private static LiteralArgumentBuilder<ServerCommandSource> directionalEdit(String name, DirectionalEdit edit) {
+        LiteralArgumentBuilder<ServerCommandSource> command = root(name);
+        addDirectionalOptions(command, false, edit);
         LiteralArgumentBuilder<ServerCommandSource> skip = literal("-a");
-        addStackOptions(skip, true);
+        addDirectionalOptions(skip, true, edit);
         return command.then(skip);
     }
 
-    private static void addStackOptions(LiteralArgumentBuilder<ServerCommandSource> command, boolean skipAir) {
-        addStackDirections(command, false, skipAir);
+    private static void addDirectionalOptions(LiteralArgumentBuilder<ServerCommandSource> command,
+                                              boolean skipAir, DirectionalEdit edit) {
+        addDirections(command, false, skipAir, edit);
         RequiredArgumentBuilder<ServerCommandSource, Integer> count =
                 argument("count", IntegerArgumentType.integer(1));
-        addStackDirections(count, true, skipAir);
+        addDirections(count, true, skipAir, edit);
         command.then(count);
     }
 
-    private static void addStackDirections(ArgumentBuilder<ServerCommandSource, ?> command,
-                                           boolean hasCount, boolean skipAir) {
-        addStackExecution(command, hasCount, null, skipAir);
+    private static void addDirections(ArgumentBuilder<ServerCommandSource, ?> command,
+                                      boolean hasCount, boolean skipAir, DirectionalEdit edit) {
+        addDirectionalExecution(command, hasCount, null, skipAir, edit);
         for (Direction direction : Direction.values()) {
             LiteralArgumentBuilder<ServerCommandSource> option = literal(direction.getName());
-            addStackExecution(option, hasCount, direction, skipAir);
+            addDirectionalExecution(option, hasCount, direction, skipAir, edit);
             command.then(option);
         }
     }
 
-    private static void addStackExecution(ArgumentBuilder<ServerCommandSource, ?> command,
-                                          boolean hasCount, Direction direction, boolean skipAir) {
-        command.executes(run(ctx -> ctx.stackSelection(hasCount, direction, skipAir, false)));
-        command.then(literal("replace").executes(run(ctx -> ctx.stackSelection(hasCount, direction, skipAir, true))));
+    private static void addDirectionalExecution(ArgumentBuilder<ServerCommandSource, ?> command,
+                                                boolean hasCount, Direction direction, boolean skipAir,
+                                                DirectionalEdit edit) {
+        command.executes(run(ctx -> ctx.editSelection(edit, hasCount, direction, skipAir, false)));
+        command.then(literal("replace").executes(run(ctx -> ctx.editSelection(edit, hasCount, direction, skipAir, true))));
+    }
+
+    private interface DirectionalEdit {
+        String apply(CircuitEditor editor, ServerWorld world, int count, Direction direction, boolean skipAir,
+                     boolean replace) throws IOException;
     }
 
     private static Path directory(ServerCommandSource source) {
@@ -282,12 +290,12 @@ public final class CircuitCommands {
         feedback(editor().replay(world, redo));
     }
 
-    private void stackSelection(boolean hasCount, Direction direction, boolean skipAir, boolean replace)
-            throws IOException, CommandSyntaxException {
+    private void editSelection(DirectionalEdit edit, boolean hasCount, Direction direction, boolean skipAir,
+                               boolean replace) throws IOException, CommandSyntaxException {
         int count = hasCount ? IntegerArgumentType.getInteger(context, "count") : 1;
         if (direction == null) {
             direction = Direction.getEntityFacingOrder(source.getPlayer())[0];
         }
-        feedback(editor().stack(world, count, direction, skipAir, replace));
+        feedback(edit.apply(editor(), world, count, direction, skipAir, replace));
     }
 }
