@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import net.minecraft.SharedConstants;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -170,14 +171,18 @@ public final class Circuit {
                 if (entity == null) {
                     throw new IOException("Missing block entity at " + pos);
                 }
-                CompoundTag tag = entity.toTag(new CompoundTag());
-                tag.remove("x");
-                tag.remove("y");
-                tag.remove("z");
-                entities.put(i, tag);
+                entities.put(i, entityData(entity));
             }
         }
         return new Circuit(size, anchor.subtract(origin), palette, blocks, entities, null);
+    }
+
+    private static CompoundTag entityData(BlockEntity entity) {
+        CompoundTag tag = entity.toTag(new CompoundTag());
+        tag.remove("x");
+        tag.remove("y");
+        tag.remove("z");
+        return tag;
     }
 
     private static int[] xyz(BlockPos pos) {
@@ -381,6 +386,39 @@ public final class Circuit {
             }
         }
         return changed;
+    }
+
+    Circuit replacing(BlockView world, Block from, Block to, BitSet writes) throws IOException {
+        BlockState[] originalStates = blockStates();
+        for (int i = 0; i < blocks.length; i++) {
+            if (state(i, originalStates).isOf(from)) writes.set(i);
+        }
+        if (writes.isEmpty()) return this;
+
+        BlockState target = to.getDefaultState();
+        CompoundTag targetData = null;
+        if (to instanceof BlockEntityProvider) {
+            BlockEntity entity = ((BlockEntityProvider) to).createBlockEntity(world);
+            if (entity == null || !entity.getType().supports(to)) {
+                throw new IOException("Cannot create a block entity for " + to);
+            }
+            targetData = entityData(entity);
+        }
+        ListTag states = palette.copy();
+        CompoundTag targetState = NbtHelper.fromBlockState(target);
+        int targetIndex = states.indexOf(targetState);
+        if (targetIndex < 0) {
+            targetIndex = states.size();
+            states.add(targetState);
+        }
+        int[] replaced = blocks.clone();
+        Map<Integer, CompoundTag> replacedEntities = new LinkedHashMap<>(entities);
+        for (int i = writes.nextSetBit(0); i >= 0; i = writes.nextSetBit(i + 1)) {
+            replaced[i] = targetIndex;
+            if (targetData == null) replacedEntities.remove(i);
+            else replacedEntities.put(i, targetData);
+        }
+        return new Circuit(size, anchor, states, replaced, replacedEntities, source);
     }
 
     void clearBlockEntities(BlockView world, BlockPos origin, BitSet cells) {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.WeakHashMap;
+import net.minecraft.block.Block;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.structure.Structure;
@@ -215,6 +216,26 @@ public final class CircuitEditor {
             histories.computeIfAbsent(world, ignored -> new History()).record(new Edit(recorded, null));
         }
         return "Moved " + distance + " blocks " + direction.getName() + " / origin " + xyz(target);
+    }
+
+    String replace(ServerWorld world, Block from, Block to) throws IOException {
+        BlockPos[] points = selectionCorners(world);
+        BlockPos origin = minCorner(points[0], points[1]);
+        BlockPos size = dimensions(points[0], points[1]);
+        checkRegion(world, origin, size);
+        if (from == to) return "Replaced: 0 blocks";
+
+        Circuit before = Circuit.capture(world, origin, size, origin);
+        BitSet cells = new BitSet();
+        Circuit after = before.replacing(world, from, to, cells);
+        if (cells.isEmpty()) return "Replaced: 0 blocks";
+
+        List<RegionEdit> recorded = applyRegions(world,
+                Collections.singletonList(new RegionEdit(origin, before, after, cells)), true);
+        if (recorded.isEmpty()) return "Replaced: 0 blocks";
+        histories.computeIfAbsent(world, ignored -> new History()).record(new Edit(recorded, null));
+        cells.and(recorded.get(0).cells);
+        return "Replaced: " + cells.cardinality() + " blocks";
     }
 
     String replay(ServerWorld world, boolean redo) throws IOException {

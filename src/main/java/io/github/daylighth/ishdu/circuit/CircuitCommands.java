@@ -19,17 +19,22 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.Block;
 import net.minecraft.server.command.CommandSource;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.registry.Registry;
 import org.apache.logging.log4j.LogManager;
 
 import static net.minecraft.command.argument.BlockPosArgumentType.blockPos;
 import static net.minecraft.command.argument.BlockPosArgumentType.getBlockPos;
+import static net.minecraft.command.argument.IdentifierArgumentType.getIdentifier;
+import static net.minecraft.command.argument.IdentifierArgumentType.identifier;
 import static net.minecraft.server.command.CommandManager.argument;
 import static net.minecraft.server.command.CommandManager.literal;
 
@@ -62,6 +67,8 @@ public final class CircuitCommands {
         dispatcher.register(clipboard("/paste", true));
         dispatcher.register(directionalEdit("/stack", CircuitEditor::stack));
         dispatcher.register(directionalEdit("/move", CircuitEditor::move));
+        dispatcher.register(root("/replace").then(blockId("from").then(blockId("to")
+                .executes(run(CircuitCommands::replace)))));
         dispatcher.register(root("/undo").executes(run(ctx -> ctx.replay(false))));
         dispatcher.register(root("/redo").executes(run(ctx -> ctx.replay(true))));
         dispatcher.register(position(1));
@@ -76,6 +83,11 @@ public final class CircuitCommands {
         return root("/pos" + number)
                 .executes(run(ctx -> ctx.select(number, ctx.here())))
                 .then(argument("point", blockPos()).executes(run(ctx -> ctx.select(number, ctx.pos("point")))));
+    }
+
+    private static RequiredArgumentBuilder<ServerCommandSource, Identifier> blockId(String name) {
+        return argument(name, identifier()).suggests((context, builder) ->
+                CommandSource.suggestIdentifiers(Registry.BLOCK.getIds(), builder));
     }
 
     private static RequiredArgumentBuilder<ServerCommandSource, String> saveName(boolean force) {
@@ -217,6 +229,11 @@ public final class CircuitCommands {
         return getBlockPos(context, argument);
     }
 
+    private Block block(String argument) throws IOException {
+        Identifier id = getIdentifier(context, argument);
+        return Registry.BLOCK.getOrEmpty(id).orElseThrow(() -> new IOException("Unknown block: " + id));
+    }
+
     private Path file() throws IOException {
         return CircuitFile.path(directory(source), StringArgumentType.getString(context, "name"));
     }
@@ -288,6 +305,10 @@ public final class CircuitCommands {
 
     private void replay(boolean redo) throws IOException, CommandSyntaxException {
         feedback(editor().replay(world, redo));
+    }
+
+    private void replace() throws IOException, CommandSyntaxException {
+        feedback(editor().replace(world, block("from"), block("to")));
     }
 
     private void editSelection(DirectionalEdit edit, boolean hasCount, Direction direction, boolean skipAir,
