@@ -1,0 +1,16 @@
+{
+    "mixins": ["ishdu.mixins.json"],
+    "schemaVersion": 1,
+    "id": "ishdu",
+    "version": "${version}",
+    "name": "Ishdu",
+    "icon": "assets/ishdu/icon.png",
+    "entrypoints": {
+        "main": ["io.github.daylighth.ishdu.IshduMod"]
+    },
+    "depends": {
+        "fabricloader": ">=0.16.14",
+        "minecraft": "1.16.2",
+        "java": ">=8"
+    }
+}
